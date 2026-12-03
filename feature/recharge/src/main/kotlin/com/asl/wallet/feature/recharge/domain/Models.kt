@@ -6,8 +6,8 @@ import java.math.BigDecimal
 /** `rtype` on the server: 1 = mobile prepaid, 2 = DTH (confirmed by the user, 4 Nov 2026). No postpaid. */
 enum class RechargeType(val rtype: Int) { Mobile(1), Dth(2) }
 
-/** An operator as `do-recharge` needs it: [code] goes in `rechopt`. */
-data class Operator(val code: String, val name: String)
+/** An operator as `do-recharge` needs it: [code] goes in `rechopt`. [iconUrl] is the operator logo (`opt_icon`), when the server sends one. */
+data class Operator(val code: String, val name: String, val iconUrl: String? = null)
 
 data class OperatorLists(val mobile: List<Operator>, val dth: List<Operator>)
 

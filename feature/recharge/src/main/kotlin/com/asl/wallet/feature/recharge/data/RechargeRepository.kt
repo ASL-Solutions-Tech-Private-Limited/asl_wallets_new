@@ -177,7 +177,21 @@ internal fun readOperators(e: JsonElement?): List<Operator> = (e as? JsonArray).
     val o = item as? JsonObject ?: return@mapNotNull null
     val code = o.str("optcode", "opcode", "operator_code", "operatorCode", "opt_code", "code", "id") ?: return@mapNotNull null
     val name = o.str("operator_name", "operatorName", "optname", "opname", "name", "operator") ?: return@mapNotNull null
-    Operator(code, prettyOperator(name))
+    val icon = o.str("opt_icon", "operator_icon", "operator_image", "image", "logo", "icon")?.let(::operatorIconUrl)
+    Operator(code, prettyOperator(name), icon)
+}
+
+/** Server base for relative operator logos (matches backend RECHARGE_ICON_BASE_URL). */
+private const val RECHARGE_ICON_BASE_URL = "https://payzones.in/images/recharge-operator/"
+
+/** `opt_icon` may be a full URL or just a file name; make it absolute, or null if unusable. */
+internal fun operatorIconUrl(raw: String): String? {
+    val s = raw.trim()
+    return when {
+        s.isEmpty() || s.equals("null", true) -> null
+        s.startsWith("http://", true) || s.startsWith("https://", true) -> s
+        else -> RECHARGE_ICON_BASE_URL + s.removePrefix("/")
+    }
 }
 
 /** `data.data` is a map of category → plans; each plan has type, amount, validity, description. */

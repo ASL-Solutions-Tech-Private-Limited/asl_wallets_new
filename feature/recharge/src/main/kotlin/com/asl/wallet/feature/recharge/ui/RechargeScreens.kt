@@ -10,9 +10,18 @@ import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +33,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -44,6 +55,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,10 +69,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import androidx.compose.material3.Icon
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asl.wallet.core.common.format.AmountInWords
-import com.asl.wallet.core.common.format.Masking
 import com.asl.wallet.core.common.format.Money
 import com.asl.wallet.core.designsystem.component.AlertBanner
 import com.asl.wallet.core.designsystem.component.AlertKind
@@ -65,7 +84,8 @@ import com.asl.wallet.core.designsystem.component.AslCard
 import com.asl.wallet.core.designsystem.component.AslPrimaryButton
 import com.asl.wallet.core.designsystem.component.AslTextField
 import com.asl.wallet.core.designsystem.component.AslTopBar
-import com.asl.wallet.core.designsystem.component.ChoiceChips
+import com.asl.wallet.core.designsystem.component.BigIcon
+import com.asl.wallet.core.designsystem.component.reduceMotion
 import com.asl.wallet.core.designsystem.component.Divider
 import com.asl.wallet.core.designsystem.component.HelpCard
 import com.asl.wallet.core.designsystem.component.KeyValue
@@ -143,6 +163,51 @@ private fun errorText(e: UiError): String = when (e) {
 
 @Composable
 private fun Note(text: String) = Text(text, style = AslTheme.type.caption, color = AslTheme.colors.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+
+/**
+ * A modern empty state: a gradient icon that pops in and gently floats, inside a soft pulsing halo, with a title and
+ * message. Used when there are no R-Offers / no plans. Still (no motion) when the phone's "remove animations" is on.
+ */
+@Composable
+private fun RechargeEmpty(icon: ImageVector, colors: List<Color>, title: String, message: String) {
+    val c = AslTheme.colors
+    val still = reduceMotion()
+    // Pop + fade in on appear.
+    val enter = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!still) enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 260f)) }
+    // Continuous gentle float and an expanding halo ring.
+    val loop = if (still) null else rememberInfiniteTransition(label = "empty")
+    val floatY = loop?.animateFloat(-6f, 6f, infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "floatY")?.value ?: 0f
+    val pulse = loop?.animateFloat(0f, 1f, infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "pulse")?.value ?: 0f
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(140.dp).graphicsLayer {
+                alpha = enter.value
+                val s = 0.82f + 0.18f * enter.value
+                scaleX = s; scaleY = s
+                translationY = floatY * density
+            },
+        ) {
+            if (!still) Box(
+                Modifier.size(104.dp).graphicsLayer {
+                    val p = 0.75f + pulse * 0.7f
+                    scaleX = p; scaleY = p
+                    alpha = (1f - pulse) * 0.22f
+                }.background(Brush.radialGradient(colors), CircleShape),
+            )
+            BigIcon(icon, colors, size = 84.dp)
+        }
+        Text(title, style = AslTheme.type.headline, color = c.textPrimary, textAlign = TextAlign.Center,
+            modifier = Modifier.graphicsLayer { alpha = enter.value })
+        Text(message, style = AslTheme.type.body, color = c.textSecondary, textAlign = TextAlign.Center,
+            modifier = Modifier.graphicsLayer { alpha = enter.value })
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -229,7 +294,7 @@ private fun FormPage(s: RechargeState, vm: RechargeViewModel, onBack: () -> Unit
                     if (i > 0) Divider()
                     TransactionRow(
                         initials = r.operator.take(2).uppercase(), colors = if (r.type == RechargeType.Dth) AslGradients.Service.Wallet.colors else AslGradients.Service.Bills.colors,
-                        title = (if (r.type == RechargeType.Mobile) Masking.mobile(r.number) else Masking.account(r.number)) + " · " + r.operator,
+                        title = r.number + " · " + r.operator,
                         subtitle = listOf(r.date, Money.format(r.amount, showPaise = false)).filter { it.isNotBlank() }.joinToString(" · "),
                         amount = "", statusText = statusLabel(r.status), status = r.status.pill(), onClick = { vm.repeat(r) },
                     )
@@ -279,10 +344,54 @@ private fun MobileFields(s: RechargeState, vm: RechargeViewModel, onPickContact:
 }
 
 @Composable
-private fun OperatorLine(name: String, sub: String?, icon: androidx.compose.ui.graphics.vector.ImageVector, colors: List<androidx.compose.ui.graphics.Color>, onChange: (() -> Unit)?) {
+private fun OperatorLine(name: String, sub: String?, icon: ImageVector, colors: List<androidx.compose.ui.graphics.Color>, onChange: (() -> Unit)?) {
     ListCard {
         ListRow(name, subtitle = sub, icon = icon, iconColors = colors, onClick = onChange,
             trailing = { if (onChange != null) Text(stringResource(R.string.r_change), style = AslTheme.type.label, color = AslTheme.colors.primary) })
+    }
+}
+
+/** Operator logo from the API (`opt_icon`). Falls back to [fallback] when there's no URL or the image can't load. */
+@Composable
+private fun OperatorLogo(op: Operator, fallback: ImageVector, size: androidx.compose.ui.unit.Dp) {
+    val c = AslTheme.colors
+    Box(
+        Modifier.size(size).clip(AslShapes.chip).background(Color.White).border(1.dp, c.outline, AslShapes.chip),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (op.iconUrl != null) {
+            AsyncImage(
+                model = op.iconUrl, contentDescription = op.name, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(5.dp),
+                error = rememberVectorPainter(fallback), fallback = rememberVectorPainter(fallback),
+            )
+        } else {
+            Icon(fallback, null, tint = c.textSecondary, modifier = Modifier.padding(6.dp))
+        }
+    }
+}
+
+/** A horizontal strip of selectable operator tiles (logo + name), used for DTH where there's no auto-detect. */
+@Composable
+private fun OperatorChips(ops: List<Operator>, selected: Operator?, fallback: ImageVector, onSelect: (Operator) -> Unit) {
+    val c = AslTheme.colors
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
+        items(ops, key = { it.code }) { o ->
+            val on = o.code == selected?.code
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.width(82.dp).clip(AslShapes.card)
+                    .background(if (on) c.primary.copy(alpha = 0.08f) else c.surface, AslShapes.card)
+                    .border(1.5.dp, if (on) c.primary else c.outline, AslShapes.card)
+                    .clickable(role = Role.RadioButton) { onSelect(o) }
+                    .padding(vertical = 10.dp, horizontal = 6.dp),
+            ) {
+                OperatorLogo(o, fallback, 44.dp)
+                Text(o.name, style = AslTheme.type.caption, color = if (on) c.primary else c.textPrimary,
+                    maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            }
+        }
     }
 }
 
@@ -300,7 +409,7 @@ private fun DthFields(s: RechargeState, vm: RechargeViewModel) {
     }
     if (ops.isNotEmpty()) {
         SectionHeader(stringResource(R.string.r_dth_operator))
-        ChoiceChips(ops.map { it.name }, ops.indexOfFirst { it.code == s.operator?.code }.takeIf { it >= 0 }, { vm.chooseOperator(ops[it]) })
+        OperatorChips(ops, s.operator, AslIcons.Tv) { vm.chooseOperator(it) }
         if (s.showErrors && s.operator == null) Text(stringResource(R.string.r_operator_needed), style = AslTheme.type.caption, color = c.error)
     }
     AslTextField(s.number, vm::onNumber, stringResource(R.string.r_subscriber_id), keyboardType = KeyboardType.Number, maxLength = 20,
@@ -324,9 +433,13 @@ private fun DthFields(s: RechargeState, vm: RechargeViewModel) {
         }
         DthInfo.Soon -> AlertBanner(AlertKind.Info, stringResource(R.string.r_details_soon), message = stringResource(R.string.r_details_soon_msg))
     }
-    AmountCard(s.amount?.let { BigDecimal(it) }, compact = true)
-    AslTextField(s.amountText, vm::onAmount, stringResource(R.string.r_amount), keyboardType = KeyboardType.Number, maxLength = 5,
+    // One clear amount input: a labelled field with a placeholder; the big preview shows only after typing,
+    // so it confirms the amount instead of looking like a second empty box (client feedback, 3 Dec 2026).
+    SectionHeader(stringResource(R.string.r_amount))
+    AslTextField(s.amountText, vm::onAmount, stringResource(R.string.r_amount), placeholder = stringResource(R.string.r_amount_ph),
+        keyboardType = KeyboardType.Number, maxLength = 5,
         error = if (s.showErrors && s.amount == null) stringResource(R.string.r_amount_bad) else null)
+    s.amount?.let { AmountCard(BigDecimal(it), compact = true) }
 }
 
 @Composable
@@ -341,8 +454,14 @@ private fun OperatorSheet(ops: List<Operator>, loading: Boolean, current: Operat
         else -> ListCard {
             ops.forEachIndexed { i, o ->
                 if (i > 0) Divider()
-                ListRow(o.name, icon = AslIcons.Phone, iconColors = AslGradients.Service.Bills.colors, onClick = { onPick(o) },
-                    trailing = { if (o.code == current?.code) androidx.compose.material3.Icon(AslIcons.Check, null, tint = AslTheme.colors.primary) })
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { onPick(o) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OperatorLogo(o, AslIcons.Phone, 36.dp)
+                    Text(o.name, style = AslTheme.type.body, color = AslTheme.colors.textPrimary, modifier = Modifier.weight(1f))
+                    if (o.code == current?.code) Icon(AslIcons.Check, null, tint = AslTheme.colors.primary)
+                }
             }
         }
     }
@@ -376,7 +495,10 @@ private fun PlansPage(s: RechargeState, vm: RechargeViewModel) {
                     AslPrimaryButton(stringResource(R.string.r_try_again), vm::retryPlans, icon = AslIcons.Refresh)
                 }
             }
-            s.visiblePlans.isEmpty() -> Column(Modifier.padding(16.dp)) { Note(stringResource(if (s.plans.isEmpty()) R.string.r_no_plans else R.string.r_no_plan_match)) }
+            s.visiblePlans.isEmpty() -> if (s.plans.isEmpty())
+                RechargeEmpty(AslIcons.Phone, StatePresets.emptyColors, stringResource(R.string.r_no_plans_title), stringResource(R.string.r_no_plans))
+            else
+                RechargeEmpty(AslIcons.Search, StatePresets.offlineColors, stringResource(R.string.r_no_plan_match_title), stringResource(R.string.r_no_plan_match))
             else -> LazyColumn(Modifier.fillMaxWidth().imePadding().navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(s.visiblePlans, key = { "${it.category}-${it.amount}-${it.validity}" }) { p -> PlanCard(p, onClick = { details = p }) }
             }
@@ -418,7 +540,7 @@ private fun ROffersPage(s: RechargeState, vm: RechargeViewModel) {
     var details by remember { mutableStateOf<ROffer?>(null) }
     Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().keyboardAware()) {
         AslTopBar(stringResource(R.string.r_roffers_title, s.operator?.name.orEmpty()), onBack = vm::closeROffers)
-        Note(stringResource(R.string.r_roffers_for, Masking.mobile(s.number)))
+        Note(stringResource(R.string.r_roffers_for, s.number))
         when {
             s.roffersLoading -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { repeat(5) { SkeletonRow() } }
             s.roffersError != null -> Column(Modifier.padding(16.dp)) {
@@ -426,7 +548,8 @@ private fun ROffersPage(s: RechargeState, vm: RechargeViewModel) {
                     AslPrimaryButton(stringResource(R.string.r_try_again), vm::retryROffers, icon = AslIcons.Refresh)
                 }
             }
-            s.roffers.isEmpty() -> Column(Modifier.padding(16.dp)) { Note(stringResource(R.string.r_no_roffers)) }
+            s.roffers.isEmpty() -> RechargeEmpty(AslIcons.Star, AslGradients.earnings,
+                stringResource(R.string.r_no_roffers_title), stringResource(R.string.r_no_roffers))
             else -> LazyColumn(Modifier.fillMaxWidth().imePadding().navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(s.roffers, key = { "${it.amount}-${it.description}" }) { o -> ROfferCard(o, onClick = { details = o }) }
             }
@@ -540,16 +663,14 @@ private fun ResultPage(s: RechargeState, vm: RechargeViewModel, shop: ShopInfo, 
     }
 }
 
-private fun masked(r: RechargeReceipt) = if (r.type == RechargeType.Mobile) Masking.mobile(r.number) else Masking.account(r.number)
-
-/** Shared receipts mask the customer's number. */
+/** Receipts show the customer's full mobile / subscriber number (client request — matches the Recharge Report). */
 @Composable
 private fun receiptDoc(r: RechargeReceipt, status: String, extra: List<Pair<String, String>> = emptyList()) = ReceiptDoc(
     title = stringResource(if (r.type == RechargeType.Mobile) R.string.r_mobile_recharge else R.string.r_dth_recharge),
     status = status,
     amount = rupees(r.amount),
     rows = listOfNotNull(
-        stringResource(if (r.type == RechargeType.Mobile) R.string.r_mobile else R.string.r_subscriber_id) to masked(r),
+        stringResource(if (r.type == RechargeType.Mobile) R.string.r_mobile else R.string.r_subscriber_id) to r.number,
         r.customer?.let { stringResource(R.string.r_customer) to it },
         stringResource(R.string.r_operator) to r.operator,
         r.planLine?.let { stringResource(R.string.r_plan) to it },

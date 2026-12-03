@@ -54,8 +54,21 @@ sealed interface NameCheck {
     data object Idle : NameCheck
     data object Confirm : NameCheck
     data object Loading : NameCheck
-    data class Done(val bankName: String, val differs: Boolean) : NameCheck
+    /** [typed] is what the retailer had typed when it doesn't match the bank (shown as a warning), else null. */
+    data class Done(val bankName: String, val typed: String? = null) : NameCheck {
+        val differs: Boolean get() = typed != null
+    }
     data class Error(val e: UiError) : NameCheck
+}
+
+/** Verifying an already-saved recipient from the beneficiary list (the paid bank name check). */
+sealed interface RecipientVerify {
+    val recipient: Recipient
+    data class Confirm(override val recipient: Recipient) : RecipientVerify
+    data class Loading(override val recipient: Recipient) : RecipientVerify
+    /** [matches] = the bank's [bankName] matches the saved recipient name. */
+    data class Done(override val recipient: Recipient, val bankName: String, val matches: Boolean) : RecipientVerify
+    data class Failed(override val recipient: Recipient, val e: UiError) : RecipientVerify
 }
 
 data class DmtState(
@@ -76,6 +89,8 @@ data class DmtState(
     val recipientsLoading: Boolean = false,
     val recipientsError: UiError? = null,
     val query: String = "",
+    /** Non-null while verifying one of the listed recipients. */
+    val verify: RecipientVerify? = null,
     // add recipient
     val form: RecipientForm = RecipientForm(),
     val banks: List<DmtBank> = emptyList(),
@@ -234,7 +249,7 @@ class DmtViewModel @Inject constructor(
     fun onAccount(v: String) = editForm({ it.copy(account = v.filter(Char::isDigit).take(18)) })
     fun onConfirm(v: String) = editForm({ it.copy(confirm = v.filter(Char::isDigit).take(18)) })
     fun onIfsc(v: String) = editForm({ it.copy(ifsc = v.filter(Char::isLetterOrDigit).take(11).uppercase()) })
-    fun onRecipientName(v: String) = editForm({ it.copy(name = v.filter { c -> c.isLetter() || c == ' ' || c == '.' || c == '\'' }.take(100)) }, keepCheck = true)
+    fun onRecipientName(v: String) = editForm({ it.copy(name = v.filter { c -> RecipientForm.isNameChar(c) }.take(100)) }, keepCheck = true)
     fun onRecipientMobile(v: String) = editForm({ it.copy(mobile = DmtRules.cleanMobile(v)) })
 
     /** Optional and paid (₹ 3): asks first. */
@@ -255,9 +270,10 @@ class DmtViewModel @Inject constructor(
                     val differs = f.name.isNotBlank() && DmtRules.namesDiffer(f.name, r.data)
                     _state.update {
                         it.copy(
-                            nameCheck = NameCheck.Done(r.data, differs),
-                            // A match (or an empty name) takes the bank's name; a different name waits for the retailer.
-                            form = if (differs) it.form.copy(bankName = r.data) else it.form.copy(bankName = r.data, name = r.data),
+                            // The bank's name always goes in the field (retailers shouldn't have to choose);
+                            // a different typed name only shows as a warning under it.
+                            nameCheck = NameCheck.Done(r.data, typed = if (differs) DmtRules.cleanName(f.name) else null),
+                            form = it.form.copy(bankName = r.data, name = r.data),
                         )
                     }
                 }
@@ -266,16 +282,38 @@ class DmtViewModel @Inject constructor(
         }
     }
 
-    fun useBankName() {
-        val c = _state.value.nameCheck as? NameCheck.Done ?: return
-        _state.update { it.copy(form = it.form.copy(name = c.bankName, bankName = c.bankName), nameCheck = NameCheck.Done(c.bankName, differs = false)) }
+    // ------------------------------------------------------------ verify a saved recipient (bank name check)
+
+    /** From the beneficiary list: a not-yet-verified recipient can be checked against the bank. */
+    fun askVerify(r: Recipient) { if (!r.verified) _state.update { it.copy(verify = RecipientVerify.Confirm(r)) } }
+
+    fun cancelVerify() = _state.update { it.copy(verify = null) }
+
+    fun runVerify() {
+        // Runnable from the confirm step or a retry after a failure.
+        val r = when (val v = _state.value.verify) {
+            is RecipientVerify.Confirm -> v.recipient
+            is RecipientVerify.Failed -> v.recipient
+            else -> return
+        }
+        _state.update { it.copy(verify = RecipientVerify.Loading(r)) }
+        viewModelScope.launch {
+            when (val res = repo.verifyRecipient(r)) {
+                is NetworkResult.Success -> {
+                    val matches = !DmtRules.namesDiffer(r.name, res.data)
+                    _state.update { it.copy(verify = RecipientVerify.Done(r, res.data, matches)) }
+                    // Pull the list again so the server's verified flag (if it flipped) shows in the row.
+                    if (matches) loadRecipients()
+                }
+                is NetworkResult.Failure -> _state.update { it.copy(verify = RecipientVerify.Failed(r, res.toUiError())) }
+            }
+        }
     }
 
     fun saveRecipient() {
         val s = _state.value
         val c = s.customer ?: return
-        val nc = s.nameCheck
-        if (s.form.problems().isNotEmpty() || (nc is NameCheck.Done && nc.differs)) { _state.update { it.copy(showErrors = true) }; return }
+        if (s.form.problems().isNotEmpty()) { _state.update { it.copy(showErrors = true) }; return }
         if (s.busy) return
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
@@ -469,8 +507,12 @@ class DmtViewModel @Inject constructor(
     }
 
     companion object {
-        /** Every DMT OTP is 4 digits (customer, recipient and transfer), as in the old app on the same API. */
-        const val OTP_LENGTH = 4
+        /**
+         * Every DMT OTP panel (customer, recipient and transfer) is 6 digits, matching the rest of the app
+         * (user, 21 Nov 2026). The old app used 4 on this API — confirm the DMT provider now sends 6-digit OTPs,
+         * otherwise verification will fail.
+         */
+        const val OTP_LENGTH = 6
         const val OTP_MIN = OTP_LENGTH
         const val OTP_MAX = OTP_LENGTH
         const val RESEND_SECONDS = 30

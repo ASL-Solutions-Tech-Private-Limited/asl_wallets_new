@@ -37,6 +37,7 @@ import com.asl.wallet.feature.dmt.ui.DmtPage
 import com.asl.wallet.feature.dmt.ui.DmtViewModel
 import com.asl.wallet.feature.dmt.ui.NameCheck
 import com.asl.wallet.feature.dmt.ui.OtpFor
+import com.asl.wallet.feature.dmt.ui.RecipientVerify
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -250,6 +251,7 @@ private class FakeRepo : DmtRepository {
     override suspend fun recipients(mobile: String) = NetworkResult.Success(recipients, null)
     override suspend fun banks() = NetworkResult.Success(listOf(DmtBank("1", "UCO Bank", "UCBA0003284")), null)
     override suspend fun checkName(form: RecipientForm): NetworkResult<String> { nameChecks++; return NetworkResult.Success(name, null) }
+    override suspend fun verifyRecipient(recipient: Recipient): NetworkResult<String> { nameChecks++; return NetworkResult.Success(name, null) }
     override suspend fun addRecipient(customerMobile: String, form: RecipientForm) = addResult
     override suspend fun charges(amount: Int, mode: TransferMode) = NetworkResult.Success(charges, null)
     override suspend fun sendTransferOtp() = NetworkResult.Success(Unit, null)
@@ -260,6 +262,7 @@ private class FakeRepo : DmtRepository {
 private class FakeUser(regno: Long = 6044) : CurrentUser {
     override val user = MutableStateFlow<UserSummary?>(UserSummary("Ajay Kumar", "ASL Payzones", regno, "Retailer", true))
     override suspend fun logout() = Unit
+    override fun updateAddress(address: String) {}
 }
 
 private class FakeRecent : RecentCustomerStore {
@@ -316,7 +319,7 @@ class DmtViewModelTest {
         assertThat(vm.state.value.page).isEqualTo(DmtPage.Register)
         vm.onRegName("Rahul Kumar"); vm.register(); advanceUntilIdle()
         assertThat(vm.state.value.otpFor).isEqualTo(OtpFor.Customer)
-        vm.onOtp("4821"); vm.submitOtp(); advanceUntilIdle()
+        vm.onOtp("482100"); vm.submitOtp(); advanceUntilIdle()
         assertThat(repo.verified).containsExactly(OtpPurpose.Customer)
         assertThat(vm.state.value.page).isEqualTo(DmtPage.Customer)
         assertThat(vm.state.value.recipients).containsExactly(nikhil)
@@ -336,7 +339,7 @@ class DmtViewModelTest {
         vm.onMobile(""); vm.pickRecent(vm.state.value.recent.first()); advanceUntilIdle()
         assertThat(vm.state.value.page).isEqualTo(DmtPage.Customer)
         vm.pickRecipient(nikhil); vm.onAmount("100"); vm.review(); advanceUntilIdle()
-        vm.slideToSend(); advanceUntilIdle(); vm.onOtp("1234"); vm.submitOtp(); advanceUntilIdle()
+        vm.slideToSend(); advanceUntilIdle(); vm.onOtp("123456"); vm.submitOtp(); advanceUntilIdle()
         assertThat(recent.data.value[6044L]!!.first().last).isEqualTo("₹ 100 to NIKHIL KUMAR")
         vm.backToCustomer(); vm.changeCustomer(); vm.clearRecent(); advanceUntilIdle()
         assertThat(vm.state.value.recent).isEmpty()
@@ -348,7 +351,7 @@ class DmtViewModelTest {
         assertThat(vm.state.value.otpFor).isEqualTo(OtpFor.Customer)
     }
 
-    @Test fun `name check is optional and asks before spending, a different name blocks saving until chosen`() = runTest {
+    @Test fun `name check is optional and asks before spending, the bank's name fills the field and a different name only warns`() = runTest {
         val repo = FakeRepo()
         val vm = DmtViewModel(repo, FakeRecent(), FakeUser())
         vm.onMobile("9876543210"); vm.lookup(); advanceUntilIdle(); vm.startAddRecipient(); advanceUntilIdle()
@@ -358,12 +361,36 @@ class DmtViewModelTest {
         assertThat(vm.state.value.nameCheck).isEqualTo(NameCheck.Confirm)
         assertThat(repo.nameChecks).isEqualTo(0) // nothing spent before the retailer confirms
         vm.runNameCheck(); advanceUntilIdle()
-        assertThat((vm.state.value.nameCheck as NameCheck.Done).differs).isTrue()
+        val done = vm.state.value.nameCheck as NameCheck.Done
+        assertThat(done.typed).isEqualTo("Rakesh Kumar") // shown as the warning
+        assertThat(vm.state.value.form.name).isEqualTo(done.bankName) // the field now holds the bank's name
         vm.saveRecipient(); advanceUntilIdle()
-        assertThat(vm.state.value.otpFor).isNull()
-        vm.useBankName(); vm.saveRecipient(); advanceUntilIdle()
         assertThat(vm.state.value.otpFor).isEqualTo(OtpFor.Recipient)
         assertThat(vm.state.value.form.verified).isTrue()
+    }
+
+    @Test fun `bank names with titles, hyphens and double spaces are valid`() {
+        val bank = "Mr. MD INJAMAM-UL  HOQUE" // real UAT answer, 9 Nov 2026
+        val ok = RecipientForm(DmtBank("1", "SBI", "SBIN0000001"), "32840110063874", "32840110063874", "SBIN0000001", bank, "9123456780", bankName = DmtRules.cleanName(bank))
+        assertThat(ok.problems()).isEmpty()
+        assertThat(ok.verified).isTrue()
+        assertThat(DmtRules.cleanName(bank)).isEqualTo("Mr. MD INJAMAM-UL HOQUE")
+        assertThat(RecipientForm.NAME.matches("RAM S/O SHYAM (HUF)")).isTrue()
+        assertThat(RecipientForm.NAME.matches("RAM123")).isFalse()
+        assertThat(DmtRules.namesDiffer("md injamam", bank)).isFalse() // "Mr." isn't the first name
+        assertThat(DmtRules.namesDiffer("Demo", bank)).isTrue()
+    }
+
+    @Test fun `isVerified is 1 whenever the name check was done, even after editing the name`() = runTest {
+        val vm = DmtViewModel(FakeRepo(), FakeRecent(), FakeUser())
+        vm.onMobile("9876543210"); vm.lookup(); advanceUntilIdle(); vm.startAddRecipient(); advanceUntilIdle()
+        vm.onBank(DmtBank("1", "UCO Bank", "UCBA0003284")); vm.onAccount("32840110063874"); vm.onConfirm("32840110063874"); vm.onRecipientMobile("9123456780")
+        assertThat(vm.state.value.form.nameChecked).isFalse() // no check → 0
+        vm.askNameCheck(); vm.runNameCheck(); advanceUntilIdle()
+        vm.onRecipientName("Nikhil K")
+        assertThat(vm.state.value.form.nameChecked).isTrue() // edited name, still checked → 1
+        vm.onAccount("32840110063875")
+        assertThat(vm.state.value.form.nameChecked).isFalse() // different account → check gone → 0
     }
 
     @Test fun `wrong recipient OTP keeps the sheet open with the message, never shows Saved`() = runTest {
@@ -372,7 +399,7 @@ class DmtViewModelTest {
         vm.onMobile("9876543210"); vm.lookup(); advanceUntilIdle(); vm.startAddRecipient(); advanceUntilIdle()
         vm.onBank(DmtBank("1", "UCO Bank", "UCBA0003284")); vm.onAccount("32840110063874"); vm.onConfirm("32840110063874"); vm.onRecipientMobile("9123456780"); vm.onRecipientName("Nikhil Kumar")
         vm.saveRecipient(); advanceUntilIdle()
-        vm.onOtp("1111"); vm.submitOtp(); advanceUntilIdle()
+        vm.onOtp("111111"); vm.submitOtp(); advanceUntilIdle()
         assertThat(vm.state.value.otpFor).isEqualTo(OtpFor.Recipient)
         assertThat(vm.state.value.page).isEqualTo(DmtPage.AddRecipient)
         assertThat(vm.state.value.otpUiError).isEqualTo(com.asl.wallet.core.network.UiError.Server("Invalid OTP."))
@@ -396,8 +423,38 @@ class DmtViewModelTest {
         vm.onBank(DmtBank("1", "UCO Bank", "UCBA0003284")); vm.onAccount("32840110063874"); vm.onConfirm("32840110063874"); vm.onRecipientMobile("9123456780"); vm.onRecipientName("Nikhil Kumar")
         vm.saveRecipient(); advanceUntilIdle()
         assertThat(vm.state.value.otpFor).isEqualTo(OtpFor.Recipient)
-        vm.onOtp("1234"); vm.submitOtp(); advanceUntilIdle()
+        vm.onOtp("123456"); vm.submitOtp(); advanceUntilIdle()
         assertThat(vm.state.value.page).isEqualTo(DmtPage.RecipientSaved)
+    }
+
+    @Test fun `verifying a listed recipient checks the name against the bank and matches`() = runTest {
+        val amit = Recipient("1655", "AMIT", "Axis", "9177", "UTIB0000001", "9123456781", false)
+        val repo = FakeRepo().apply { recipients = listOf(amit); name = "AMIT" }
+        val vm = DmtViewModel(repo, FakeRecent(), FakeUser())
+        vm.onMobile("9876543210"); vm.lookup(); advanceUntilIdle()
+        vm.askVerify(amit); assertThat(vm.state.value.verify).isInstanceOf(RecipientVerify.Confirm::class.java)
+        vm.runVerify(); advanceUntilIdle()
+        val done = vm.state.value.verify as RecipientVerify.Done
+        assertThat(done.matches).isTrue()
+        assertThat(repo.nameChecks).isEqualTo(1)
+        vm.cancelVerify(); assertThat(vm.state.value.verify).isNull()
+    }
+
+    @Test fun `verifying warns when the bank name does not match`() = runTest {
+        val amit = Recipient("1655", "AMIT", "Axis", "9177", "UTIB0000001", "9123456781", false)
+        val repo = FakeRepo().apply { recipients = listOf(amit); name = "RAHUL KUMAR" } // bank returns a different name
+        val vm = DmtViewModel(repo, FakeRecent(), FakeUser())
+        vm.onMobile("9876543210"); vm.lookup(); advanceUntilIdle()
+        vm.askVerify(amit); vm.runVerify(); advanceUntilIdle()
+        val done = vm.state.value.verify as RecipientVerify.Done
+        assertThat(done.matches).isFalse()
+        assertThat(done.bankName).isEqualTo("RAHUL KUMAR")
+    }
+
+    @Test fun `an already-verified recipient is never asked to verify`() = runTest {
+        val vm = DmtViewModel(FakeRepo(), FakeRecent(), FakeUser())
+        vm.askVerify(nikhil) // nikhil is verified
+        assertThat(vm.state.value.verify).isNull()
     }
 
     @Test fun `review shows charge and total before the OTP, low balance or over limit never asks for the OTP`() = runTest {
@@ -426,10 +483,10 @@ class DmtViewModelTest {
         vm.toReview(); advanceUntilIdle()
         vm.slideToSend(); advanceUntilIdle()
         assertThat(vm.state.value.otpFor).isEqualTo(OtpFor.Transfer)
-        vm.onOtp("1111"); vm.submitOtp(); advanceUntilIdle()
+        vm.onOtp("111111"); vm.submitOtp(); advanceUntilIdle()
         assertThat(vm.state.value.otpFor).isEqualTo(OtpFor.Transfer)
         assertThat(vm.state.value.otpError).isEqualTo("Invalid OTP")
-        vm.onOtp("1234"); vm.submitOtp(); runCurrent()
+        vm.onOtp("123456"); vm.submitOtp(); runCurrent()
         assertThat(vm.state.value.page).isEqualTo(DmtPage.Sending) // an instant answer still shows "Sending" for ~2 s
         advanceTimeBy(1_500); runCurrent()
         assertThat(vm.state.value.page).isEqualTo(DmtPage.Sending)
@@ -444,7 +501,7 @@ class DmtViewModelTest {
     @Test fun `a refused transfer (4xx) goes back to the amount with the reason, never a failed receipt`() = runTest {
         val repo = FakeRepo().apply { outcomes += DmtOutcome.Refused("Minimum transfer amount is ₹10") }
         val vm = DmtViewModel(repo, FakeRecent(), FakeUser())
-        vm.toReview(); advanceUntilIdle(); vm.slideToSend(); advanceUntilIdle(); vm.onOtp("1234"); vm.submitOtp(); advanceUntilIdle()
+        vm.toReview(); advanceUntilIdle(); vm.slideToSend(); advanceUntilIdle(); vm.onOtp("123456"); vm.submitOtp(); advanceUntilIdle()
         assertThat(vm.state.value.page).isEqualTo(DmtPage.Amount)
         assertThat(vm.state.value.outcome).isNull()
         assertThat(vm.state.value.error).isEqualTo(com.asl.wallet.core.network.UiError.Server("Minimum transfer amount is ₹10"))

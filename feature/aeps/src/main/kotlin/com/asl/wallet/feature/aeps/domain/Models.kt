@@ -9,7 +9,8 @@ enum class AepsProvider(val id: Int, val displayName: String) {
     /** FingPay. Fully implemented on the new backend. */
     Kotak(2, "Kotak Bank");
 
-    val supportsDeposit: Boolean get() = this == YesBank
+    /** Cash deposit is offered on both banks (user, 10 Nov 2026); the server answers if a bank can't take it. */
+    val supportsDeposit: Boolean get() = true
     val needsBankVerification: Boolean get() = this == Kotak
     val needsBiometricKyc: Boolean get() = this == YesBank
 
@@ -64,11 +65,11 @@ fun AgentStatus.nextStep(provider: AepsProvider): NextStep = when {
 enum class TxnType(val code: String, val needsAmount: Boolean) {
     Withdraw("CW", true), Balance("BE", false), Statement("MS", false), Deposit("CD", true);
 
-    /** Above ₹5,000 the bank sends the customer an OTP first (cash withdrawal only here). */
+    /** Above ₹4,000 the bank sends the customer an OTP first (cash withdrawal only here). NPCI limit, Nov 2026. */
     fun needsCustomerOtp(amount: BigDecimal?): Boolean = this == Withdraw && amount != null && amount > OTP_THRESHOLD
 
     companion object {
-        val OTP_THRESHOLD: BigDecimal = BigDecimal(5000)
+        val OTP_THRESHOLD: BigDecimal = BigDecimal(4000)
         fun forProvider(p: AepsProvider) = if (p.supportsDeposit) entries.toList() else entries.filter { it != Deposit }
     }
 }

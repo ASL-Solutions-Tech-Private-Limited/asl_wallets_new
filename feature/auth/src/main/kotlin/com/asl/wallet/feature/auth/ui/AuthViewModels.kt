@@ -25,13 +25,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-const val OTP_LENGTH = 4
+const val OTP_LENGTH = 6
 const val RESEND_SECONDS = 60
 const val OTP_TRIES = 3
 
 /* ------------------------------------------------ Splash ------------------------------------------------ */
 
-enum class StartDestination { Language, Login, Home }
+enum class StartDestination { Onboarding, Language, Login, Home }
 
 @HiltViewModel
 class SplashViewModel @Inject constructor(
@@ -43,16 +43,15 @@ class SplashViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val started = System.currentTimeMillis()
+            // Resolve where to land. There is no logo splash any more: first-time (signed-out) users
+            // see the animated onboarding; returning or signed-in users go straight through.
             val state = session.restore()
-            val dest = when {
+            _destination.value = when {
                 state is SessionState.SignedIn -> StartDestination.Home
+                !local.isOnboardingSeen() -> StartDestination.Onboarding
                 !local.isLanguageChosen() -> StartDestination.Language
                 else -> StartDestination.Login
             }
-            val elapsed = System.currentTimeMillis() - started
-            if (elapsed < 900) delay(900 - elapsed) // let the logo animation finish
-            _destination.value = dest
         }
     }
 }
@@ -60,6 +59,12 @@ class SplashViewModel @Inject constructor(
 @HiltViewModel
 class LanguageViewModel @Inject constructor(private val local: AuthLocalStore) : ViewModel() {
     fun done(onDone: () -> Unit) = viewModelScope.launch { local.setLanguageChosen(); onDone() }
+}
+
+@HiltViewModel
+class OnboardingViewModel @Inject constructor(private val local: AuthLocalStore) : ViewModel() {
+    /** Mark onboarding seen so it never shows again, then continue. */
+    fun finish(onDone: () -> Unit) = viewModelScope.launch { local.setOnboardingSeen(); onDone() }
 }
 
 /* ------------------------------------------------ Login ------------------------------------------------- */
@@ -70,10 +75,12 @@ data class LoginUiState(
     val loading: Boolean = false,
     val error: AuthError? = null,
     val showIdError: Boolean = false,
-    val lockedMessage: String? = null,
+    /** Seconds left on a temporary account lockout (0 = not locked). Shown as a live countdown; no reset is offered. */
+    val lockSecondsLeft: Int = 0,
 ) {
     val parsedId: LoginId? get() = LoginId.parse(loginId)
-    val canSubmit: Boolean get() = parsedId != null && password.isNotEmpty() && !loading
+    val isLocked: Boolean get() = lockSecondsLeft > 0
+    val canSubmit: Boolean get() = parsedId != null && password.isNotEmpty() && !loading && !isLocked
 }
 
 sealed interface AuthEvent {
@@ -96,14 +103,46 @@ class LoginViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            local.lastLoginId()?.let { id -> if (_state.value.loginId.isEmpty()) _state.update { it.copy(loginId = id) } }
+            // Login is mobile-only now; only prefill a saved id if it is a mobile number (ignore any old saved email).
+            local.lastLoginId()?.let { id ->
+                val mobile = id.filter(Char::isDigit).takeLast(10)
+                if (_state.value.loginId.isEmpty() && Validators.isMobile(mobile)) _state.update { it.copy(loginId = mobile) }
+            }
         }
     }
 
-    fun onLoginIdChange(v: String) = _state.update { it.copy(loginId = v.take(64), error = null, showIdError = false) }
+    // Mobile-only: keep digits and cap at 10.
+    fun onLoginIdChange(v: String) = _state.update { it.copy(loginId = v.filter(Char::isDigit).take(10), error = null, showIdError = false) }
     fun onPasswordChange(v: String) = _state.update { it.copy(password = v.take(64), error = null) }
     fun onLoginIdDone() = _state.update { it.copy(showIdError = it.loginId.isNotBlank() && it.parsedId == null) }
-    fun dismissLocked() = _state.update { it.copy(lockedMessage = null) }
+    private var lockJob: Job? = null
+
+    /** A temporary lockout: show a live countdown on the login screen (no password reset is offered) and
+     *  tick down to zero, at which point the Sign in button re-enables. */
+    private fun startLockCountdown(message: String) {
+        lockJob?.cancel()
+        val seconds = parseLockSeconds(message)
+        if (seconds <= 0) { // no parseable time → surface the server text as a plain error instead
+            _state.update { it.copy(loading = false, password = "", lockSecondsLeft = 0, error = AuthError.Server(message)) }
+            return
+        }
+        _state.update { it.copy(loading = false, password = "", error = null, lockSecondsLeft = seconds) }
+        lockJob = viewModelScope.launch {
+            var left = seconds
+            while (left > 0) {
+                delay(1_000)
+                left--
+                _state.update { it.copy(lockSecondsLeft = left) }
+            }
+        }
+    }
+
+    /** Pulls the wait time out of a lock message like "...try again 533 seconds" or "...after 30 minutes". */
+    private fun parseLockSeconds(message: String): Int {
+        Regex("(\\d+)\\s*second", RegexOption.IGNORE_CASE).find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+        Regex("(\\d+)\\s*(minute|min)", RegexOption.IGNORE_CASE).find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it * 60 }
+        return 0
+    }
 
     fun submit() {
         val s = _state.value
@@ -122,7 +161,7 @@ class LoginViewModel @Inject constructor(
                     _state.update { it.copy(loading = false) }
                     _events.send(AuthEvent.GoToOtp)
                 }
-                is LoginOutcome.Locked -> _state.update { it.copy(loading = false, password = "", lockedMessage = r.message) }
+                is LoginOutcome.Locked -> startLockCountdown(r.message)
                 is LoginOutcome.Failed -> _state.update { it.copy(loading = false, password = "", error = r.error) }
             }
         }
@@ -301,8 +340,16 @@ class ForgotPasswordViewModel @Inject constructor(
 /* -------------------------------------------- App lock setup -------------------------------------------- */
 
 @HiltViewModel
-class AppLockSetupViewModel @Inject constructor(private val local: AuthLocalStore) : ViewModel() {
-    fun done(onDone: () -> Unit) = viewModelScope.launch { local.setAppLockSetupDone(); onDone() }
+class AppLockSetupViewModel @Inject constructor(
+    private val local: AuthLocalStore,
+    private val appLock: com.asl.wallet.core.security.lock.AppLockManager,
+) : ViewModel() {
+    /** The user turned app lock on from the one-time offer: remember the choice and arm the lock now. */
+    fun enable(onDone: () -> Unit) = viewModelScope.launch {
+        local.setAppLockEnabled(true); local.setAppLockSetupDone(); appLock.enabled = true; onDone()
+    }
+    /** "Not now": record that the offer was shown; leave app lock off. Never forced. */
+    fun skip(onDone: () -> Unit) = viewModelScope.launch { local.setAppLockSetupDone(); onDone() }
 }
 
 /* ---------------------------------------------- Home / session ------------------------------------------ */

@@ -150,10 +150,10 @@ class ReportRulesTest {
 }
 
 class ReadersTest {
-    @Test fun `recharge row - masked number, no provider text, IDs kept`() {
+    @Test fun `recharge row - full number shown (client request), no provider text, IDs kept`() {
         val r = readRow(ReportKind.Recharge, obj(RECHARGE_ROW))!!
         assertThat(r.txnId).isEqualTo("8214758921330010")
-        assertThat(r.title).isEqualTo("JIO · 87XXX XX218")
+        assertThat(r.title).isEqualTo("JIO · 8709305218")
         assertThat(r.status).isEqualTo(RowStatus.Failed)
         assertThat(r.amount).isEqualTo(BigDecimal(55))
         assertThat(r.day).isEqualTo(Day(2026, 11, 5))
@@ -180,6 +180,29 @@ class ReadersTest {
         assertThat(r.toString()).doesNotContain("CORPORATE PROVIDER")
         val withCustomer = readRow(ReportKind.Dmt, obj(DMT_ROW.replace("\"orderId\":\"\"", "\"orderId\":\"\",\"remitterName\":\"Avijit\",\"remitterMobile\":\"8910275651\"")))!!
         assertThat(withCustomer.fields).contains(Field.Customer to "Avijit · 89XXX XX651")
+    }
+
+    @Test fun `BBPS row - consumer number shown, status and amount read, provider message not shown`() {
+        val row = """{"servid":"OINBEPVNFA6J25XA145NM05IV3LV7KE3OMV","tranId":"OINBEPVNFA6J25XA145NM05IV3LV7KE3OMV","trandate":"19-11-2026",
+            "trantime":"12:51:23 PM","operatorName":"","operatorCode":"MSE000000MAH01","rechargeNo":"123456789012","caNumber":"123456789012",
+            "amount":500,"tranStatus":"SUCCESS","operatorRefNo":"123456789012","tranMsg":"Bill Payment of Electricity 123456789012 - Successful"}"""
+        val r = readRow(ReportKind.Bbps, obj(row))!!
+        assertThat(r.status).isEqualTo(RowStatus.Success)
+        assertThat(r.amount).isEqualTo(BigDecimal(500))
+        assertThat(r.day).isEqualTo(Day(2026, 11, 19))
+        assertThat(r.fields).contains(Field.Number to "123456789012")
+        assertThat(r.fields).contains(Field.TxnId to "OINBEPVNFA6J25XA145NM05IV3LV7KE3OMV")
+        assertThat(r.toString()).doesNotContain("Bill Payment of Electricity") // provider tranMsg never shown
+    }
+
+    @Test fun `BBPS summary reads counts and amounts from meta summary`() {
+        val meta = json.parseToJsonElement("""{"summary":{"totalCount":7,"totalAmount":19620,"successAmount":5530,"pendingAmount":5030,"failureAmount":9060}}""")
+        val s = readSummary(ReportKind.Bbps, meta, null)!!
+        val totals = s.totals.toMap()
+        assertThat(s.count).isEqualTo(7)
+        assertThat(totals[com.asl.wallet.feature.reports.domain.TotalKind.Amount]).isEqualTo(BigDecimal(19620))
+        assertThat(totals[com.asl.wallet.feature.reports.domain.TotalKind.Success]).isEqualTo(BigDecimal(5530))
+        assertThat(totals[com.asl.wallet.feature.reports.domain.TotalKind.Failed]).isEqualTo(BigDecimal(9060))
     }
 
     @Test fun `payout row - account last 4, bank reason only when failed and safe`() {
@@ -239,13 +262,14 @@ class ReadersTest {
     @Test fun `report tiles follow the retailer's services, send to bank always`() {
         val k = kindsFromServices(listOf(obj("""{"services_name":"AEPS","status":1}"""), obj("""{"services_name":"Mobile Recharge","status":"1"}"""),
             obj("""{"services_name":"PAN Card","status":0}"""), obj("""{"services_name":"Money Transfer"}""")))
-        assertThat(k).containsExactly(ReportKind.Aeps, ReportKind.Recharge, ReportKind.Dmt, ReportKind.Payout)
+        assertThat(k).containsExactly(ReportKind.Aeps, ReportKind.Recharge, ReportKind.Dmt, ReportKind.Payout, ReportKind.AddMoney)
     }
 }
 
 private class FakeUser(regno: Long? = 6044) : CurrentUser {
     override val user = MutableStateFlow(regno?.let { UserSummary("Ajay Kumar", "ASL Payzones", it, "Retailer", true) })
     override suspend fun logout() = Unit
+    override fun updateAddress(address: String) {}
 }
 
 class ReportsRepositoryTest {
@@ -451,5 +475,27 @@ class ReportsViewModelTest {
         vm.setType(LedgerType.MoneyIn)
         assertThat(vm.list.value.items).hasSize(1)
         assertThat(vm.list.value.ledgerType).isEqualTo(LedgerType.MoneyIn)
+    }
+}
+
+class AddMoneyReportTest {
+    private fun obj(s: String) = kotlinx.serialization.json.Json.parseToJsonElement(s) as kotlinx.serialization.json.JsonObject
+
+    @org.junit.Test fun `add money rows - the UAT shape, PayU, pending and failed with a reason`() {
+        val ok = com.asl.wallet.feature.reports.data.readRow(com.asl.wallet.feature.reports.domain.ReportKind.AddMoney, obj(
+            """{"index":3,"id":"27816","clientTxnId":"PAYU6044_1762768843000","amount":1,"orderId":"ASL6044T1762768843000","customerEmail":"x@y.z","customerMobile":"9798143077",
+               "apiTag":"PAYU","pInfo":"Ajay","isPaymentComp":"ONE","status":"SUCCESS","inDate":"10/11/2026","inTime":"3:30:43 pm"}"""))!!
+        com.google.common.truth.Truth.assertThat(ok.status).isEqualTo(com.asl.wallet.feature.reports.domain.RowStatus.Success)
+        com.google.common.truth.Truth.assertThat(ok.txnId).isEqualTo("PAYU6044_1762768843000")
+        com.google.common.truth.Truth.assertThat(ok.amount).isEqualTo(java.math.BigDecimal.ONE)
+        com.google.common.truth.Truth.assertThat(ok.day).isEqualTo(com.asl.wallet.feature.reports.domain.Day(2026, 11, 10))
+        com.google.common.truth.Truth.assertThat(ok.time).isEqualTo("3:30 PM")
+        com.google.common.truth.Truth.assertThat(ok.fields.map { it.second }).doesNotContain("9798143077") // customer details never read
+        val failed = com.asl.wallet.feature.reports.data.readRow(com.asl.wallet.feature.reports.domain.ReportKind.AddMoney, obj(
+            """{"id":"1","clientTxnId":"PAYU6044_1","amount":500,"status":"FAILED","pInfo":"FAILED: Bank declined","inDate":"09/11/2026","inTime":"1:00:00 pm"}"""))!!
+        com.google.common.truth.Truth.assertThat(failed.fields.toMap()[com.asl.wallet.feature.reports.domain.Field.Reason]).isEqualTo("Bank declined")
+        val pending = com.asl.wallet.feature.reports.data.readRow(com.asl.wallet.feature.reports.domain.ReportKind.AddMoney, obj(
+            """{"id":"2","clientTxnId":"PAYU6044_2","amount":1,"status":"PENDING","pInfo":"FAILED: No Error"}"""))!!
+        com.google.common.truth.Truth.assertThat(pending.status).isEqualTo(com.asl.wallet.feature.reports.domain.RowStatus.Pending)
     }
 }

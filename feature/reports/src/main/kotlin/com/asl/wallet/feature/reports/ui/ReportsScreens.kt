@@ -1,6 +1,11 @@
 package com.asl.wallet.feature.reports.ui
 
+import com.asl.wallet.core.designsystem.component.keyboardAware
+import androidx.compose.foundation.layout.imePadding
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
@@ -50,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -74,7 +81,9 @@ import com.asl.wallet.core.designsystem.component.KeyValue
 import com.asl.wallet.core.designsystem.component.KeyValueList
 import com.asl.wallet.core.designsystem.component.ReceiptCard
 import com.asl.wallet.core.designsystem.component.SectionHeader
+import com.asl.wallet.core.designsystem.component.ServiceArt
 import com.asl.wallet.core.designsystem.component.ServiceGrid
+import com.asl.wallet.core.designsystem.R as DS
 import com.asl.wallet.core.designsystem.component.ServiceItem
 import com.asl.wallet.core.designsystem.component.ShopInfo
 import com.asl.wallet.core.designsystem.component.SkeletonRow
@@ -86,6 +95,7 @@ import com.asl.wallet.core.designsystem.icon.AslIcons
 import com.asl.wallet.core.designsystem.receipt.ReceiptDoc
 import com.asl.wallet.core.designsystem.receipt.ReceiptExport
 import com.asl.wallet.core.designsystem.receipt.StatementDoc
+import com.asl.wallet.feature.reports.data.StatementData
 import com.asl.wallet.core.designsystem.theme.AslGradients
 import com.asl.wallet.core.designsystem.theme.AslShapes
 import com.asl.wallet.core.designsystem.theme.AslTheme
@@ -108,6 +118,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DateFormat
 import java.util.Date
 
@@ -121,7 +132,7 @@ private fun Scaffold(
     bottom: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = AslTheme.colors
-    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().keyboardAware()) {
         AslTopBar(title, onBack = onBack, actions = actions)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
@@ -144,13 +155,13 @@ private fun errorText(e: UiError): String = when (e) {
 @Composable
 private fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = AslTheme.colors.surface, shape = AslShapes.sheet) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
 
 @Composable
 private fun TopIcon(icon: ImageVector, label: String, onClick: () -> Unit) =
-    IconButton(onClick = onClick) { Icon(icon, contentDescription = label, tint = AslTheme.colors.textPrimary) }
+    IconButton(onClick = onClick) { Icon(icon, contentDescription = label, tint = androidx.compose.material3.LocalContentColor.current) }
 
 @Composable
 fun kindName(k: ReportKind): String = stringResource(when (k) {
@@ -160,7 +171,21 @@ fun kindName(k: ReportKind): String = stringResource(when (k) {
     ReportKind.Dmt -> R.string.rp_kind_dmt
     ReportKind.Matm -> R.string.rp_kind_matm
     ReportKind.Pan -> R.string.rp_kind_pan
+    ReportKind.AddMoney -> R.string.rp_kind_add_money
+    ReportKind.Bbps -> R.string.rp_kind_bbps
 })
+
+/** Classic look: the old app's report icons. */
+private fun kindArt(k: ReportKind): Int = when (k) {
+    ReportKind.Recharge -> DS.drawable.classic_ic_mobile_report
+    ReportKind.Payout -> DS.drawable.classic_ic_payout_report
+    ReportKind.Aeps -> DS.drawable.classic_ic_aeps_report
+    ReportKind.Dmt -> DS.drawable.classic_ic_dmt_report
+    ReportKind.Matm -> DS.drawable.classic_ic_matm_report
+    ReportKind.Pan -> DS.drawable.classic_ic_new_pan_a
+    ReportKind.AddMoney -> DS.drawable.classic_ic_wallet_menu
+    ReportKind.Bbps -> DS.drawable.classic_ic_bbps_report
+}
 
 private fun kindIcon(k: ReportKind): Pair<ImageVector, List<Color>> = when (k) {
     ReportKind.Recharge -> AslIcons.Phone to AslGradients.Service.Recharge.colors
@@ -169,6 +194,8 @@ private fun kindIcon(k: ReportKind): Pair<ImageVector, List<Color>> = when (k) {
     ReportKind.Dmt -> AslIcons.Send to AslGradients.Service.SendMoney.colors
     ReportKind.Matm -> AslIcons.Atm to AslGradients.Service.MicroAtm.colors
     ReportKind.Pan -> AslIcons.Document to AslGradients.Service.Wallet.colors
+    ReportKind.AddMoney -> AslIcons.Plus to AslGradients.success
+    ReportKind.Bbps -> AslIcons.Bill to AslGradients.Service.Bills.colors
 }
 
 @Composable
@@ -227,6 +254,71 @@ private fun TotalTiles(tiles: List<Triple<String, String, List<Color>>>) {
                 Text(value, style = AslTheme.type.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(label, style = AslTheme.type.micro, color = Color.White.copy(alpha = 0.9f))
             }
+        }
+    }
+}
+
+/** A rupee amount that rolls up from zero when it first appears (or the period changes). */
+@Composable
+private fun animatedRupees(target: BigDecimal?): String {
+    if (target == null) return "—"
+    val end = target.toFloat()
+    val anim = remember(target) { Animatable(0f) }
+    LaunchedEffect(target) { anim.animateTo(end, tween(750, easing = FastOutSlowInEasing)) }
+    val shown = if (anim.value >= end) target else BigDecimal(anim.value.toDouble()).setScale(2, RoundingMode.HALF_UP)
+    return Money.format(shown)
+}
+
+/**
+ * Money-in / money-out tiles for the ledger: each has a direction icon and a rolling amount, so a
+ * shopkeeper sees "green = came in, red = went out" at a glance without reading the labels.
+ */
+@Composable
+private fun MoneyFlowTiles(moneyIn: BigDecimal?, moneyOut: BigDecimal?) {
+    if (moneyIn == null && moneyOut == null) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowTile(Modifier.weight(1f), AslIcons.ArrowDown, animatedRupees(moneyIn), stringResource(R.string.rp_money_in), AslGradients.success)
+        FlowTile(Modifier.weight(1f), AslIcons.ArrowUp, animatedRupees(moneyOut), stringResource(R.string.rp_money_out), AslGradients.failed)
+    }
+}
+
+@Composable
+private fun FlowTile(modifier: Modifier, icon: ImageVector, value: String, label: String, colors: List<Color>) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(colors)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+        Text(value, style = AslTheme.type.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = AslTheme.type.micro, color = Color.White.copy(alpha = 0.92f))
+    }
+}
+
+/** A friendly, always-positive summary of this period's activity — encouragement, never a number that can go negative. */
+@Composable
+private fun LedgerHighlight(moneyIn: BigDecimal?, moneyOut: BigDecimal?, count: Int?) {
+    val present = listOfNotNull(moneyIn, moneyOut)
+    val handled = present.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO) { a, b -> a + b }
+    val n = count ?: 0
+    val c = AslTheme.colors
+    val title = when {
+        n <= 0 -> R.string.rp_motivate_none
+        n < 6 -> R.string.rp_motivate_low
+        n < 16 -> R.string.rp_motivate_mid
+        else -> R.string.rp_motivate_high
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(c.heroGradient)).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Icon(AslIcons.Earnings, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(title), style = AslTheme.type.title, color = Color.White)
+            Text(
+                if (handled != null) stringResource(R.string.rp_handled, n, animatedRupees(handled)) else stringResource(R.string.rp_handled_empty),
+                style = AslTheme.type.caption, color = Color.White.copy(alpha = 0.9f),
+            )
         }
     }
 }
@@ -327,14 +419,14 @@ fun ReportsTab(onLedger: () -> Unit, onReport: (ReportKind) -> Unit, onFundReque
         }
         SectionHeader(stringResource(R.string.rp_service_reports))
         // Fixed order; a tile shows only if the retailer has that service (all while the list loads or fails).
-        val order = listOf(ReportKind.Recharge, ReportKind.Payout, ReportKind.Aeps, ReportKind.Dmt, ReportKind.Matm, ReportKind.Pan)
+        val order = listOf(ReportKind.Recharge, ReportKind.Bbps, ReportKind.Payout, ReportKind.Aeps, ReportKind.Dmt, ReportKind.AddMoney, ReportKind.Matm, ReportKind.Pan)
         val shown = order.filter { s.loading || s.kinds.isEmpty() || it in s.kinds }
-        val items = shown.map { k -> kindIcon(k).let { (i, col) -> ServiceItem(kindName(k), i, col) } }
+        val items = shown.map { k -> kindIcon(k).let { (i, col) -> ServiceItem(kindName(k), i, col, art = ServiceArt.Picture(kindArt(k))) } }
         ServiceGrid(items, onClick = { item -> onReport(shown[items.indexOf(item)]) })
         SectionHeader(stringResource(R.string.rp_wallet))
         val wallet = listOf(
-            ServiceItem(stringResource(R.string.rp_fund_requests), AslIcons.Upload, AslGradients.Service.Upi.colors),
-            ServiceItem(stringResource(R.string.rp_statement), AslIcons.Document, AslGradients.Service.Wallet.colors),
+            ServiceItem(stringResource(R.string.rp_fund_requests), AslIcons.Upload, AslGradients.Service.Upi.colors, art = ServiceArt.Picture(DS.drawable.classic_ic_fund_req)),
+            ServiceItem(stringResource(R.string.rp_statement), AslIcons.Document, AslGradients.Service.Wallet.colors, art = ServiceArt.Picture(DS.drawable.classic_ic_transction_report)),
         )
         ServiceGrid(wallet, onClick = { if (it == wallet[0]) onFundRequests() else onStatement() })
     }
@@ -352,7 +444,7 @@ fun LedgerScreen(shop: ShopInfo, onBack: () -> Unit, vm: LedgerViewModel = hiltV
     if (e != null) { LedgerEntryPage(e, shop, vm::closeEntry); return }
     val today = remember { Day.today() }
     val c = AslTheme.colors
-    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().keyboardAware()) {
         AslTopBar(stringResource(R.string.rp_ledger), onBack = onBack, actions = {
             TopIcon(AslIcons.Search, stringResource(R.string.rp_search)) { searching = !searching; if (!searching) vm.onSearch("") }
             TopIcon(AslIcons.Calendar, stringResource(R.string.rp_filter)) { filters = true }
@@ -364,10 +456,8 @@ fun LedgerScreen(shop: ShopInfo, onBack: () -> Unit, vm: LedgerViewModel = hiltV
                     ChoiceChips(listOf(stringResource(R.string.rp_all), stringResource(R.string.rp_money_in), stringResource(R.string.rp_money_out)), s.ledgerType.ordinal, { vm.setType(LedgerType.entries[it]) })
                     PeriodRow(s.period, s.summary?.count?.let { stringResource(R.string.rp_entries, it) }) { filters = true }
                     val t = s.summary?.totals.orEmpty().toMap()
-                    TotalTiles(listOfNotNull(
-                        t[TotalKind.MoneyIn]?.let { Triple(rupees(it), stringResource(R.string.rp_money_in), AslGradients.success) },
-                        t[TotalKind.MoneyOut]?.let { Triple(rupees(it), stringResource(R.string.rp_money_out), AslGradients.failed) },
-                    ))
+                    LedgerHighlight(t[TotalKind.MoneyIn], t[TotalKind.MoneyOut], s.summary?.count)
+                    MoneyFlowTiles(t[TotalKind.MoneyIn], t[TotalKind.MoneyOut])
                     RefreshBanner(s.error, s.loadedAt, s.items.isNotEmpty(), vm::refresh)
                 }
             }
@@ -383,15 +473,28 @@ fun LedgerScreen(shop: ShopInfo, onBack: () -> Unit, vm: LedgerViewModel = hiltV
 }
 
 @Composable
-private fun LedgerRow(e: LedgerEntry, onClick: () -> Unit) {
+private fun LedgerRow(e: LedgerEntry, onClick: (() -> Unit)? = null) {
     val c = AslTheme.colors
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val tone = if (e.isCredit) c.success else c.error
+    // Each row fades and lifts into place when it first appears (and as it scrolls into view).
+    val appear = remember(e.id) { Animatable(0f) }
+    LaunchedEffect(e.id) { appear.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(vertical = 10.dp)
+            .graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 22f },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(tone.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Icon(if (e.isCredit) AslIcons.ArrowDown else AslIcons.ArrowUp, null, tint = tone, modifier = Modifier.size(20.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(e.description, style = AslTheme.type.body.copy(fontWeight = AslTheme.type.label.fontWeight), color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(e.time, e.reference?.let { "Ref $it" }).joinToString(" · "), style = AslTheme.type.caption, color = c.textSecondary)
+            Text(listOfNotNull(e.time, e.reference?.let { "Ref $it" }).joinToString(" · "), style = AslTheme.type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text((if (e.isCredit) "+ " else "− ") + rupees(e.amount), style = AslTheme.type.label, color = if (e.isCredit) c.success else c.error)
+            Text((if (e.isCredit) "+ " else "− ") + rupees(e.amount), style = AslTheme.type.label, color = tone)
             e.closing?.let { Text(stringResource(R.string.rp_bal, rupees(it)), style = AslTheme.type.caption, color = c.textSecondary) }
         }
     }
@@ -427,7 +530,7 @@ private fun LedgerEntryPage(s: EntryState, shop: ShopInfo, onBack: () -> Unit) {
         AslCard { KeyValueList(rows) }
         if (s.loading) SkeletonRow()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AslButton(stringResource(R.string.rp_share), { ReceiptExport.shareText(context, shareTitle, ReceiptExport.text(shop, doc)) }, Modifier.weight(1f), style = AslButtonStyle.Outline, icon = AslIcons.Share)
+            AslButton(stringResource(R.string.rp_share), { ReceiptExport.shareReceiptImage(context, shop, doc, shareTitle, "ASL-ledger-${e.id}.png") }, Modifier.weight(1f), style = AslButtonStyle.Outline, icon = AslIcons.Share)
             AslButton(stringResource(R.string.rp_save_pdf), { ReceiptExport.sharePdf(context, shop, doc, shareTitle, "ASL-ledger-${e.id}.pdf") }, Modifier.weight(1f), style = AslButtonStyle.Outline, icon = AslIcons.Document)
         }
     }
@@ -448,7 +551,7 @@ fun ReportScreen(shop: ShopInfo, onBack: () -> Unit, vm: ReportViewModel = hiltV
     val c = AslTheme.colors
     val (icon, colors) = kindIcon(kind)
     val statuses = listOf(null, RowStatus.Success, RowStatus.Pending, RowStatus.Failed)
-    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().keyboardAware()) {
         AslTopBar(stringResource(R.string.rp_report_title, kindName(kind)), onBack = onBack, actions = {
             TopIcon(AslIcons.Search, stringResource(R.string.rp_search)) { searching = !searching; if (!searching) vm.onSearch("") }
             TopIcon(AslIcons.Calendar, stringResource(R.string.rp_filter)) { filters = true }
@@ -459,7 +562,8 @@ fun ReportScreen(shop: ShopInfo, onBack: () -> Unit, vm: ReportViewModel = hiltV
                     if (searching) SearchBox(s.search, stringResource(when (kind) {
                         ReportKind.Recharge -> R.string.rp_search_hint_recharge; ReportKind.Payout -> R.string.rp_search_hint_payout
                         ReportKind.Aeps, ReportKind.Matm -> R.string.rp_search_hint_aeps; ReportKind.Dmt -> R.string.rp_search_hint_dmt
-                        ReportKind.Pan -> R.string.rp_search_hint_pan
+                        ReportKind.Pan -> R.string.rp_search_hint_pan; ReportKind.AddMoney -> R.string.rp_search_hint_add_money
+                        ReportKind.Bbps -> R.string.rp_search_hint_bbps
                     }), vm::onSearch)
                     if (kind.hasStatusFilter) ChoiceChips(
                         listOf(stringResource(R.string.rp_all), stringResource(R.string.rp_success), stringResource(R.string.rp_pending), stringResource(R.string.rp_failed)),
@@ -503,9 +607,18 @@ private fun summaryTiles(kind: ReportKind, s: Summary?): List<Triple<String, Str
             t[TotalKind.Amount]?.let { Triple(rupees(it), stringResource(R.string.rp_t_withdrawn), AslGradients.success) },
             t[TotalKind.Commission]?.let { Triple(rupees(it), stringResource(R.string.rp_t_commission), AslGradients.Service.Aeps.colors) },
         )
+        ReportKind.AddMoney -> listOfNotNull(
+            t[TotalKind.Success]?.let { Triple(rupees(it), stringResource(R.string.rp_t_added), AslGradients.success) },
+            t[TotalKind.Pending]?.let { Triple(rupees(it), stringResource(R.string.rp_t_not_completed), AslGradients.pending) },
+        )
         ReportKind.Dmt -> listOfNotNull(
             t[TotalKind.Success]?.let { Triple(rupees(it), stringResource(R.string.rp_success), AslGradients.success) },
             t[TotalKind.Failed]?.let { Triple(rupees(it), stringResource(R.string.rp_t_failed_refunded), AslGradients.failed) },
+        )
+        ReportKind.Bbps -> listOfNotNull(
+            t[TotalKind.Success]?.let { Triple(rupees(it), stringResource(R.string.rp_success), AslGradients.success) },
+            t[TotalKind.Pending]?.let { Triple(rupees(it), stringResource(R.string.rp_pending), AslGradients.pending) },
+            t[TotalKind.Failed]?.let { Triple(rupees(it), stringResource(R.string.rp_failed), AslGradients.failed) },
         )
         else -> emptyList()
     }
@@ -541,7 +654,7 @@ private fun RowDetailPage(r: ReportRow, shop: ShopInfo, vm: ReportViewModel) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Action(stringResource(R.string.rp_share), AslIcons.Chat, AslGradients.Service.Upi.colors) { ReceiptExport.shareText(context, shareTitle, ReceiptExport.text(shop, doc)) }
+            Action(stringResource(R.string.rp_share), AslIcons.Chat, AslGradients.Service.Upi.colors) { ReceiptExport.shareReceiptImage(context, shop, doc, shareTitle, "ASL-${r.kind.name.lowercase()}-${r.txnId.filter(Char::isLetterOrDigit).take(24)}.png") }
             Action(stringResource(R.string.rp_save_pdf), AslIcons.Document, AslGradients.Service.Bills.colors) {
                 ReceiptExport.sharePdf(context, shop, doc, shareTitle, "ASL-${r.kind.name.lowercase()}-${r.txnId.filter(Char::isLetterOrDigit).take(24)}.pdf")
             }
@@ -674,50 +787,27 @@ private fun DayPicker(initial: Day, today: Day, onDismiss: () -> Unit, onPick: (
 fun StatementScreen(shop: ShopInfo, onBack: () -> Unit, vm: StatementViewModel = hiltViewModel()) {
     val period by vm.period.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val today = remember { Day.today() }
     var picking by remember { mutableStateOf<Int?>(null) }
-    var file by remember { mutableStateOf<java.io.File?>(null) }
-    var presetIdx by rememberSaveable { mutableStateOf(1) }
+    var presetIdx by rememberSaveable { mutableStateOf(0) } // default: Last 30 days (the first chip)
     val check = Periods.check(period.from, period.to, today, lookbackLimited = false)
-    val shareTitle = stringResource(R.string.rp_share_title)
 
-    // Strings for the PDF, read here (a composable context).
-    val docTitle = stringResource(R.string.rp_statement_doc_title)
-    val periodLine = stringResource(R.string.rp_statement_period, period.from.label(), period.to.label())
-    val header = listOf(stringResource(R.string.rp_h_date), stringResource(R.string.rp_h_entry), stringResource(R.string.rp_h_dr), stringResource(R.string.rp_h_cr), stringResource(R.string.rp_h_bal))
-    val openingLabel = stringResource(R.string.rp_opening_short)
-    val closingLabel = stringResource(R.string.rp_closing_short)
-    val footer = stringResource(R.string.rp_statement_footer)
-
-    LaunchedEffect(state) {
-        val s = state as? StatementState.Ready ?: return@LaunchedEffect
-        if (s.data.entries.isEmpty()) return@LaunchedEffect
-        val plain = { a: BigDecimal -> Money.format(a, withSymbol = false) }
-        val e = s.data.entries
-        val doc = StatementDoc(
-            shop = shop, title = docTitle, periodLine = periodLine, header = header,
-            rows = e.map { listOf(it.day?.let { d -> "%02d-%02d-%02d".format(d.day, d.month, d.year % 100) }.orEmpty(), it.description,
-                it.debit.takeIf { d -> d.signum() > 0 }?.let(plain).orEmpty(), it.credit.takeIf { cr -> cr.signum() > 0 }?.let(plain).orEmpty(), it.closing?.let(plain).orEmpty()) },
-            opening = e.first().opening?.let(plain), closing = e.last().closing?.let(plain),
-            totalDebit = plain(e.fold(BigDecimal.ZERO) { acc, x -> acc + x.debit }), totalCredit = plain(e.fold(BigDecimal.ZERO) { acc, x -> acc + x.credit }),
-            openingLabel = openingLabel, closingLabel = closingLabel, footer = footer,
-            fileName = "ASL-statement-${s.period.from.iso()}-to-${s.period.to.iso()}.pdf",
-        )
-        val f = withContext(Dispatchers.IO) { runCatching { ReceiptExport.writeStatementPdf(context, doc) }.getOrNull() }
-        file = f
-        if (f != null) ReceiptExport.shareStatementPdf(context, f, shareTitle)
+    // Once the entries are loaded, show them on screen so the retailer can read the statement.
+    // Changing the period ("Change period") brings this picker back.
+    val ready = state as? StatementState.Ready
+    if (ready != null && ready.data.entries.isNotEmpty()) {
+        StatementList(shop, ready.period, ready.data, onBack = vm::reset)
+        return
     }
 
     Scaffold(stringResource(R.string.rp_statement), onBack, bottom = {
-        AslPrimaryButton(stringResource(R.string.rp_make_pdf), { file = null; vm.make() }, enabled = check == Periods.Check.Ok && state != StatementState.Loading,
+        AslPrimaryButton(stringResource(R.string.rp_view_statement), vm::make, enabled = check == Periods.Check.Ok && state != StatementState.Loading,
             loading = state == StatementState.Loading, icon = AslIcons.Document)
     }) {
         Text(stringResource(R.string.rp_period), style = AslTheme.type.label, color = AslTheme.colors.textSecondary)
-        ChoiceChips(listOf(stringResource(R.string.rp_p_this_month), stringResource(R.string.rp_p_last_month), stringResource(R.string.rp_p_3_months), stringResource(R.string.rp_p_custom)), presetIdx, { i ->
+        ChoiceChips(listOf(stringResource(R.string.rp_p_30_days), stringResource(R.string.rp_p_this_month), stringResource(R.string.rp_p_3_months), stringResource(R.string.rp_p_custom)), presetIdx, { i ->
             presetIdx = i
-            when (i) { 0 -> vm.setPreset(Preset.ThisMonth); 1 -> vm.setPreset(Preset.LastMonth); 2 -> vm.lastThreeMonths(); else -> picking = 0 }
+            when (i) { 0 -> vm.last30Days(); 1 -> vm.setPreset(Preset.ThisMonth); 2 -> vm.lastThreeMonths(); else -> picking = 0 }
         })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DateBox(stringResource(R.string.rp_from), period.from, Modifier.weight(1f)) { picking = 0 }
@@ -732,14 +822,7 @@ fun StatementScreen(shop: ShopInfo, onBack: () -> Unit, vm: StatementViewModel =
         Text(stringResource(R.string.rp_statement_note), style = AslTheme.type.caption, color = AslTheme.colors.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         when (val s = state) {
             is StatementState.Error -> AlertBanner(AlertKind.Error, errorText(s.e))
-            is StatementState.Ready -> {
-                if (s.data.entries.isEmpty()) AlertBanner(AlertKind.Info, stringResource(R.string.rp_statement_empty))
-                else {
-                    AlertBanner(AlertKind.Success, stringResource(R.string.rp_statement_ready, s.data.entries.size))
-                    if (s.data.truncated) AlertBanner(AlertKind.Pending, stringResource(R.string.rp_statement_truncated, ReportRules.STATEMENT_MAX))
-                    file?.let { f -> AslButton(stringResource(R.string.rp_share), { scope.launch { ReceiptExport.shareStatementPdf(context, f, shareTitle) } }, Modifier.fillMaxWidth(), style = AslButtonStyle.Outline, icon = AslIcons.Share) }
-                }
-            }
+            is StatementState.Ready -> if (s.data.entries.isEmpty()) AlertBanner(AlertKind.Info, stringResource(R.string.rp_statement_empty))
             else -> Unit
         }
     }
@@ -748,5 +831,87 @@ fun StatementScreen(shop: ShopInfo, onBack: () -> Unit, vm: StatementViewModel =
             picking = null; presetIdx = 3
             if (which == 0) vm.setCustom(d, period.to) else vm.setCustom(period.from, d)
         }
+    }
+}
+
+/** The loaded statement, on screen: a summary, the entries grouped by day (newest first), and a Download-PDF action. */
+@Composable
+private fun StatementList(shop: ShopInfo, period: Period, data: StatementData, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val c = AslTheme.colors
+    val today = remember { Day.today() }
+    val entries = data.entries // oldest first
+    val totalDebit = remember(entries) { entries.fold(BigDecimal.ZERO) { a, x -> a + x.debit } }
+    val totalCredit = remember(entries) { entries.fold(BigDecimal.ZERO) { a, x -> a + x.credit } }
+    val opening = entries.firstOrNull()?.opening
+    val closing = entries.lastOrNull()?.closing
+
+    // Strings for the PDF, read here (a composable context); the file is built only when Download is tapped.
+    val shareTitle = stringResource(R.string.rp_share_title)
+    val docTitle = stringResource(R.string.rp_statement_doc_title)
+    val periodLine = stringResource(R.string.rp_statement_period, period.from.label(), period.to.label())
+    val header = listOf(stringResource(R.string.rp_h_date), stringResource(R.string.rp_h_entry), stringResource(R.string.rp_h_dr), stringResource(R.string.rp_h_cr), stringResource(R.string.rp_h_bal))
+    val openingLabel = stringResource(R.string.rp_opening_short)
+    val closingLabel = stringResource(R.string.rp_closing_short)
+    val footer = stringResource(R.string.rp_statement_footer)
+    var generating by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding()) {
+        AslTopBar(stringResource(R.string.rp_statement_view_title), onBack = onBack)
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            item {
+                AslCard {
+                    Text(periodLine, style = AslTheme.type.label, color = c.textPrimary)
+                    Spacer(Modifier.height(4.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        StatementBalance(stringResource(R.string.rp_opening), opening, Alignment.Start)
+                        StatementBalance(stringResource(R.string.rp_closing), closing, Alignment.End)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    MoneyFlowTiles(totalCredit, totalDebit)
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.rp_entries, entries.size), style = AslTheme.type.caption, color = c.textSecondary)
+                }
+            }
+            if (data.truncated) item { Spacer(Modifier.height(10.dp)); AlertBanner(AlertKind.Pending, stringResource(R.string.rp_statement_truncated, ReportRules.STATEMENT_MAX)) }
+            // Read newest first on screen (the PDF stays chronological).
+            ReportRules.byDay(entries.asReversed()) { it.day }.forEach { (d, list) ->
+                item(key = "sh-${d?.iso()}-${list.first().id}") { SectionHeader(if (d == today) stringResource(R.string.rp_today) else d?.label().orEmpty(), Modifier.padding(top = 12.dp, bottom = 8.dp)) }
+                list.forEachIndexed { i, en -> item(key = "se-${en.id}") { Cell(i, list.size) { LedgerRow(en) } } }
+            }
+            item { Spacer(Modifier.navigationBarsPadding()) }
+        }
+        Column(Modifier.fillMaxWidth().background(c.surface).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AslPrimaryButton(stringResource(R.string.rp_download_pdf), {
+                if (generating) return@AslPrimaryButton
+                generating = true
+                scope.launch {
+                    val plain = { a: BigDecimal -> Money.format(a, withSymbol = false) }
+                    val doc = StatementDoc(
+                        shop = shop, title = docTitle, periodLine = periodLine, header = header,
+                        rows = entries.map { listOf(it.day?.let { d -> "%02d-%02d-%02d".format(d.day, d.month, d.year % 100) }.orEmpty(), it.description,
+                            it.debit.takeIf { x -> x.signum() > 0 }?.let(plain).orEmpty(), it.credit.takeIf { x -> x.signum() > 0 }?.let(plain).orEmpty(), it.closing?.let(plain).orEmpty()) },
+                        opening = opening?.let(plain), closing = closing?.let(plain),
+                        totalDebit = plain(totalDebit), totalCredit = plain(totalCredit),
+                        openingLabel = openingLabel, closingLabel = closingLabel, footer = footer,
+                        fileName = "ASL-statement-${period.from.iso()}-to-${period.to.iso()}.pdf",
+                    )
+                    val f = withContext(Dispatchers.IO) { runCatching { ReceiptExport.writeStatementPdf(context, doc) }.getOrNull() }
+                    generating = false
+                    if (f != null) ReceiptExport.shareStatementPdf(context, f, shareTitle)
+                }
+            }, loading = generating, icon = AslIcons.Document)
+            AslButton(stringResource(R.string.rp_change_period), onBack, Modifier.fillMaxWidth(), style = AslButtonStyle.Outline, icon = AslIcons.Calendar)
+        }
+    }
+}
+
+@Composable
+private fun StatementBalance(label: String, amount: BigDecimal?, align: Alignment.Horizontal) {
+    Column(horizontalAlignment = align) {
+        Text(label, style = AslTheme.type.micro, color = AslTheme.colors.textSecondary)
+        Text(rupees(amount), style = AslTheme.type.label, color = AslTheme.colors.textPrimary)
     }
 }

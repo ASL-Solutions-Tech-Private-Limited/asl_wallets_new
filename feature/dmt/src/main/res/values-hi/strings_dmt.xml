@@ -42,6 +42,17 @@
     <string name="d_add_recipient">पाने वाला जोड़ें</string>
     <string name="d_verified">वेरिफ़ाइड</string>
     <string name="d_not_verified">वेरिफ़ाइड नहीं</string>
+    <string name="d_verify">वेरिफ़ाई करें</string>
+    <string name="d_verify_q_title">यह खाता वेरिफ़ाई करें?</string>
+    <string name="d_verify_q_msg">हम %1$s खाते (••%2$s पर खत्म) का नाम बैंक से जाँचेंगे। %3$s नेम-चेक शुल्क लगेगा।</string>
+    <string name="d_verify_cta">वेरिफ़ाई करें · %1$s</string>
+    <string name="d_verify_checking">बैंक से जाँच हो रही है…</string>
+    <string name="d_verify_ok_title">खाता वेरिफ़ाई हुआ</string>
+    <string name="d_verify_ok_msg">बैंक में यह खाता %1$s के नाम है, जो इस प्राप्तकर्ता से मेल खाता है।</string>
+    <string name="d_verify_diff_title">नाम मेल नहीं खाता</string>
+    <string name="d_verify_diff_msg">बैंक में यह खाता %1$s के नाम है, %2$s के नहीं। पैसे भेजने से पहले जाँच लें।</string>
+    <string name="d_verify_fail_title">वेरिफ़ाई नहीं हो सका</string>
+    <string name="d_verify_done">हो गया</string>
     <string name="d_bank">बैंक</string>
     <string name="d_choose_bank">बैंक चुनें</string>
     <string name="d_bank_needed">बैंक चुनें</string>
@@ -59,7 +70,7 @@
     <string name="d_check_name">बैंक से नाम जाँचें · %1$s</string>
     <string name="d_checking_name">बैंक से जाँचा जा रहा है</string>
     <string name="d_name_differs">बैंक में नाम अलग है</string>
-    <string name="d_name_differs_msg">आपने लिखा: %1$s · बैंक में: %2$s। ग्राहक से पूछें कि खाता सही है या नहीं।</string>
+    <string name="d_name_differs_msg" formatted="true">आपने \"%1$s\" लिखा था। ऊपर बैंक का नाम भर दिया गया है। ग्राहक से पूछें कि खाता सही है या नहीं।</string>
     <string name="d_use_bank_name">बैंक का नाम इस्तेमाल करें</string>
     <string name="d_bank_says">बैंक में: %1$s</string>
     <string name="d_account_active">खाता मौजूद और चालू है।</string>
@@ -146,4 +157,9 @@
     <string name="d_offline">इंटरनेट नहीं है। कनेक्शन जाँचकर फिर कोशिश करें।</string>
     <string name="d_timeout">सर्वर ने बहुत देर लगाई। फिर कोशिश करें।</string>
     <string name="d_generic">कुछ गड़बड़ हुई। फिर कोशिश करें।</string>
+    <!-- Receipt stamp words (bill for every outcome) -->
+    <string name="d_pending">पेंडिंग</string>
+    <string name="d_failed">फ़ेल</string>
+    <!-- Voice after the receipt -->
+    <string name="d_voice">%1$s रुपये का मनी ट्रांसफ़र सफल।</string>
 </resources>

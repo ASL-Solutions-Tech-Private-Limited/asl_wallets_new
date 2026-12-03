@@ -3,6 +3,7 @@ package com.asl.wallet.core.security.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,6 +20,10 @@ private val secureCount = AtomicInteger(0)
 @Composable
 fun SecureScreen() {
     val activity = LocalContext.current.findActivity() ?: return
+    // Debug builds (uatDebug / liveDebug) are debuggable, so skip FLAG_SECURE there — it lets testers
+    // screenshot and screen-record for UI review. Release builds are never debuggable, so they keep the
+    // full screenshot/recents protection. This gate changes nothing shipped to users.
+    if ((activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) return
     DisposableEffect(activity) {
         if (secureCount.incrementAndGet() == 1) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

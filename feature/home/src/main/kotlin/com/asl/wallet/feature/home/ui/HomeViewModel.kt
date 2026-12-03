@@ -6,6 +6,9 @@ import com.asl.wallet.core.common.session.CurrentUser
 import com.asl.wallet.core.common.session.UserSummary
 import com.asl.wallet.core.network.NetworkResult
 import com.asl.wallet.feature.home.data.HomeRepository
+import com.asl.wallet.feature.home.domain.HomeLayout
+import com.asl.wallet.feature.home.domain.HomePromos
+import com.asl.wallet.feature.home.domain.HomeSection
 import com.asl.wallet.feature.home.domain.HomeService
 import com.asl.wallet.feature.home.domain.LedgerEntry
 import com.asl.wallet.feature.home.domain.ServiceCatalogue
@@ -18,7 +21,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,10 +61,16 @@ data class HomeUiState(
     val recent: List<LedgerEntry> = emptyList(),
     val recentLoading: Boolean = true,
     val recentError: Boolean = false,
+    /** News + banners from the server; empty means Home shows its built-in defaults. */
+    val promos: HomePromos = HomePromos.EMPTY,
     val sheet: ServiceSheet? = null,
     val query: String = "",
     /** Keys being edited on "Edit Home services"; null when not editing. */
     val editSelection: List<String>? = null,
+    /** The retailer's Home section order (Arrange Home). */
+    val sections: List<HomeSection> = HomeLayout.DEFAULT,
+    /** The order being arranged on Arrange Home; null when not arranging. */
+    val arranging: List<HomeSection>? = null,
 ) {
     val searchResults: List<HomeService> get() = ServiceCatalogue.search(services, query)
     fun grouped(list: List<HomeService> = searchResults): Map<ServiceGroup, List<HomeService>> =
@@ -83,7 +91,6 @@ class HomeViewModel @Inject constructor(
     val events = _events.receiveAsFlow()
 
     private var savedPins: List<String>? = null
-    private var hideJob: Job? = null
     private var refreshJob: Job? = null
 
     init {
@@ -92,6 +99,11 @@ class HomeViewModel @Inject constructor(
             currentUser.user.map { it?.regno }.distinctUntilChanged()
                 .flatMapLatest { regno -> if (regno == null) emptyFlow() else repo.pins(regno) }
                 .collect { keys -> savedPins = keys; repin() }
+        }
+        viewModelScope.launch {
+            currentUser.user.map { it?.regno }.distinctUntilChanged()
+                .flatMapLatest { regno -> if (regno == null) emptyFlow() else repo.sections(regno) }
+                .collect { keys -> _state.update { it.copy(sections = HomeLayout.parse(keys)) } }
         }
         viewModelScope.launch {
             repo.cached()?.let { snap ->
@@ -114,6 +126,7 @@ class HomeViewModel @Inject constructor(
             val wallet = async { repo.wallet() }
             val recent = async { repo.recent() }
             val services = async { repo.services() }
+            val promos = async { repo.promos() }
 
             val sv = services.await()
             _state.update { it.copy(services = sv.services, servicesFromServer = sv.fromServer) }
@@ -127,8 +140,6 @@ class HomeViewModel @Inject constructor(
                     is NetworkResult.Failure -> s.copy(walletError = s.wallet == null, offline = offline, loading = false)
                 }
             }
-            if (w is NetworkResult.Success && !_state.value.balanceHidden) scheduleAutoHide()
-
             val r = recent.await()
             _state.update { s ->
                 when (r) {
@@ -136,24 +147,14 @@ class HomeViewModel @Inject constructor(
                     is NetworkResult.Failure -> s.copy(recentError = s.recent.isEmpty(), recentLoading = false)
                 }
             }
+            // News/banners are best-effort: a failure or empty response keeps Home's built-in defaults.
+            (promos.await() as? NetworkResult.Success)?.let { p -> _state.update { it.copy(promos = p.data) } }
             _state.update { it.copy(refreshing = false) }
         }
     }
 
-    fun toggleBalance() {
-        val hide = !_state.value.balanceHidden
-        _state.update { it.copy(balanceHidden = hide) }
-        if (hide) hideJob?.cancel() else scheduleAutoHide()
-    }
-
-    /** The balance hides itself 10 s after it was shown, so it isn't left on screen at the counter. */
-    private fun scheduleAutoHide() {
-        hideJob?.cancel()
-        hideJob = viewModelScope.launch {
-            delay(AUTO_HIDE_MS)
-            _state.update { it.copy(balanceHidden = true) }
-        }
-    }
+    /** Balance shows by default (client request) and stays shown until the retailer hides it — no auto-hide. */
+    fun toggleBalance() = _state.update { it.copy(balanceHidden = !it.balanceHidden) }
 
     fun onServiceClick(service: HomeService) {
         val sheet: ServiceSheet? = when (val d = service.destination) {
@@ -209,9 +210,27 @@ class HomeViewModel @Inject constructor(
 
     fun cancelEdit() = _state.update { it.copy(editSelection = null) }
 
+    // ---- Arrange Home (section order) ----
+    fun startArrange() = _state.update { it.copy(arranging = it.sections) }
+
+    fun moveSection(from: Int, to: Int) = _state.update { s ->
+        val list = s.arranging ?: return@update s
+        s.copy(arranging = HomeLayout.move(list, from, to))
+    }
+
+    fun resetArrange() = _state.update { it.copy(arranging = HomeLayout.DEFAULT) }
+
+    fun saveArrange() {
+        val order = _state.value.arranging ?: return
+        val regno = _state.value.user?.regno
+        _state.update { it.copy(sections = order, arranging = null) }
+        if (regno != null) viewModelScope.launch { repo.saveSections(regno, HomeLayout.keys(order)) }
+    }
+
+    fun cancelArrange() = _state.update { it.copy(arranging = null) }
+
     fun logout() { viewModelScope.launch { currentUser.logout() } }
 
     private fun repin() = _state.update { it.copy(pinned = ServiceCatalogue.pinned(it.services, savedPins)) }
 
-    companion object { const val AUTO_HIDE_MS = 10_000L }
 }

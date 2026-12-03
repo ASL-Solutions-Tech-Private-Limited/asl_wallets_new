@@ -65,7 +65,7 @@ fun LockScreen(onUnlocked: () -> Unit) {
     LaunchedEffect(secure) { if (secure) prompt() }
 
     Box(
-        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF06163A), Color(0xFF16308C), Color(0xFF494FE6)))).systemBarsPadding(),
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF03274B), Color(0xFF0C4DA2), Color(0xFF1565C0)))).systemBarsPadding(),
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -81,6 +81,24 @@ fun LockScreen(onUnlocked: () -> Unit) {
                     context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 })
             }
+        }
+    }
+}
+
+/**
+ * Full-screen, non-dismissable update gate. A fintech build must not run an outdated version, so this blocks
+ * everything until the user installs the update from Google Play. It shows while Play reports a mandatory update.
+ */
+@Composable
+fun UpdateRequiredScreen(onUpdate: () -> Unit, inProgress: Boolean) {
+    Box(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
+        StateView(
+            icon = AslIcons.Update,
+            iconColors = AslGradients.action,
+            title = stringResource(R.string.update_title),
+            message = stringResource(R.string.update_body),
+        ) {
+            AslButton(stringResource(R.string.update_now), onClick = onUpdate, loading = inProgress)
         }
     }
 }

@@ -50,3 +50,14 @@ data class LedgerEntry(
 
 /** Last good Home data, kept encrypted on the phone for offline/cold start. */
 data class HomeSnapshot(val wallet: WalletSummary?, val recent: List<LedgerEntry>)
+
+/** A scrolling news line item from merchant/auth/profile (`news[].notice_dt`). */
+data class NewsItem(val id: Long, val text: String)
+
+/** A home banner from merchant/auth/profile (`banner[]`); [imageUrl] is the full URL (base + bannerimg). */
+data class PromoBanner(val id: Long, val imageUrl: String)
+
+/** News + banners for Home. Either list may be empty, in which case Home keeps its built-in defaults. */
+data class HomePromos(val news: List<NewsItem>, val banners: List<PromoBanner>) {
+    companion object { val EMPTY = HomePromos(emptyList(), emptyList()) }
+}

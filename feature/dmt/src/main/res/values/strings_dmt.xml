@@ -42,6 +42,17 @@
     <string name="d_add_recipient">Add recipient</string>
     <string name="d_verified">Verified</string>
     <string name="d_not_verified">Not verified</string>
+    <string name="d_verify">Verify</string>
+    <string name="d_verify_q_title">Verify this account?</string>
+    <string name="d_verify_q_msg">We\'ll check the name on the %1$s account ending ••%2$s with the bank. A %3$s name-check fee applies.</string>
+    <string name="d_verify_cta">Verify · %1$s</string>
+    <string name="d_verify_checking">Checking with the bank…</string>
+    <string name="d_verify_ok_title">Account verified</string>
+    <string name="d_verify_ok_msg">The bank has this account as %1$s, which matches this recipient.</string>
+    <string name="d_verify_diff_title">Name doesn\'t match</string>
+    <string name="d_verify_diff_msg">The bank has this account as %1$s, not %2$s. Please check before you send money.</string>
+    <string name="d_verify_fail_title">Couldn\'t verify</string>
+    <string name="d_verify_done">Done</string>
     <string name="d_bank">Bank</string>
     <string name="d_choose_bank">Choose bank</string>
     <string name="d_bank_needed">Choose a bank</string>
@@ -59,7 +70,7 @@
     <string name="d_check_name">Check name with bank · %1$s</string>
     <string name="d_checking_name">Checking with the bank</string>
     <string name="d_name_differs">Name is different at the bank</string>
-    <string name="d_name_differs_msg">You typed: %1$s · Bank says: %2$s. Ask the customer if this is the right account.</string>
+    <string name="d_name_differs_msg" formatted="true">You typed \"%1$s\". The bank\'s name is filled in above. Ask the customer if this is the right account.</string>
     <string name="d_use_bank_name">Use bank\'s name</string>
     <string name="d_bank_says">Bank says: %1$s</string>
     <string name="d_account_active">The account exists and is active.</string>
@@ -146,4 +157,9 @@
     <string name="d_offline">No internet. Check your connection and try again.</string>
     <string name="d_timeout">The server took too long. Please try again.</string>
     <string name="d_generic">Something went wrong. Please try again.</string>
+    <!-- Receipt stamp words (bill for every outcome) -->
+    <string name="d_pending">Pending</string>
+    <string name="d_failed">Failed</string>
+    <!-- Voice after the receipt -->
+    <string name="d_voice">Money transfer of %1$s rupees successful.</string>
 </resources>

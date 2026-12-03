@@ -2,23 +2,33 @@
 <resources>
     <string name="auth_tagline">आपकी दुकान का बैंक, आपके हाथ में</string>
     <string name="auth_company">ASL Solutions Tech Pvt. Ltd.</string>
+
+    <!-- Onboarding -->
+    <string name="ob_skip">छोड़ें</string>
+    <string name="ob_next">आगे</string>
+    <string name="ob_start">शुरू करें</string>
+    <string name="ob1_title">सभी सेवाएँ, एक ऐप में</string>
+    <string name="ob1_body">रिचार्ज, बिल भुगतान, मनी ट्रांसफर, AePS और भी बहुत कुछ — आपकी दुकान की हर ज़रूरत एक जगह।</string>
+    <string name="ob2_title">सेकंडों में भुगतान और रिचार्ज</string>
+    <string name="ob2_body">बिजली, FASTag, DTH, मोबाइल और ब्रॉडबैंड — हर ग्राहक को तुरंत पुष्टि के साथ सेवा दें।</string>
+    <string name="ob3_title">हर लेनदेन पर कमाई</string>
+    <string name="ob3_body">हर भुगतान पर कमीशन कमाएँ और बैंक-स्तरीय सुरक्षा के साथ अपना कारोबार बढ़ाएँ।</string>
     <string name="lang_title">अपनी भाषा चुनें</string>
     <string name="lang_hint">आप इसे बाद में सेटिंग में बदल सकते हैं</string>
     <string name="common_continue">जारी रखें</string>
     <string name="login_welcome">फिर से स्वागत है</string>
     <string name="login_sub">अपने रिटेलर खाते में साइन इन करें</string>
-    <string name="login_id">मोबाइल नंबर या ईमेल</string>
-    <string name="login_id_error">10 अंकों का मोबाइल नंबर या सही ईमेल डालें</string>
+    <string name="login_id">मोबाइल नंबर</string>
+    <string name="login_id_error">10 अंकों का मोबाइल नंबर डालें</string>
     <string name="login_password">पासवर्ड</string>
     <string name="login_sign_in">साइन इन</string>
     <string name="login_forgot">पासवर्ड भूल गए?</string>
     <string name="login_help">मदद चाहिए?</string>
     <string name="login_secure">सुरक्षित, एन्क्रिप्टेड कनेक्शन</string>
     <string name="locked_title">खाता लॉक है</string>
-    <string name="locked_reset">पासवर्ड रीसेट करें</string>
-    <string name="locked_back">साइन इन पर वापस जाएँ</string>
+    <string name="locked_wait">बहुत अधिक गलत प्रयास। कृपया प्रतीक्षा करें और %1$s में फिर से कोशिश करें।</string>
     <string name="otp_title">पुष्टि करें कि यह आप हैं</string>
-    <string name="otp_enter">4 अंकों का कोड डालें</string>
+    <string name="otp_enter">6 अंकों का कोड डालें</string>
     <string name="otp_sent">आपके रजिस्टर्ड मोबाइल पर SMS से भेजा गया</string>
     <string name="otp_verify">पुष्टि करें और साइन इन करें</string>
     <string name="otp_resend">कोड फिर से भेजें</string>
@@ -32,7 +42,7 @@
     <string name="forgot_step_mobile">मोबाइल</string>
     <string name="forgot_step_new">नया पासवर्ड</string>
     <string name="forgot_enter_mobile">अपना रजिस्टर्ड मोबाइल नंबर डालें</string>
-    <string name="forgot_send_hint">हम SMS से 4 अंकों का कोड भेजेंगे</string>
+    <string name="forgot_send_hint">हम SMS से 6 अंकों का कोड भेजेंगे</string>
     <string name="forgot_mobile">मोबाइल नंबर</string>
     <string name="forgot_send">कोड भेजें</string>
     <string name="forgot_code_sent">कोड आपके मोबाइल पर भेजा गया · 15 मिनट तक मान्य</string>
@@ -50,7 +60,7 @@
     <string name="changed_go">साइन इन पर जाएँ</string>
     <string name="lock_setup_title">अपने ऐप को सुरक्षित करें</string>
     <string name="lock_setup_head">ASL Wallet को अपने फ़ोन लॉक से लॉक करें</string>
-    <string name="lock_setup_sub">वही फ़िंगरप्रिंट, PIN या पैटर्न जो आप फ़ोन के लिए इस्तेमाल करते हैं</string>
+    <string name="lock_setup_sub">वैकल्पिक — वही फ़िंगरप्रिंट, PIN या पैटर्न जो आप फ़ोन के लिए इस्तेमाल करते हैं। इसे कभी भी सेटिंग में चालू या बंद कर सकते हैं।</string>
     <string name="lock_setup_b1">एक टच में खुलता है</string>
     <string name="lock_setup_b1s">फ़िंगरप्रिंट या फ़ेस, अगर फ़ोन में है</string>
     <string name="lock_setup_b2">आपके हटते ही लॉक हो जाता है</string>
@@ -60,7 +70,7 @@
     <string name="lock_setup_cta">ऐप लॉक चालू करें</string>
     <string name="lock_setup_confirm">पुष्टि करें कि यह आप हैं</string>
     <string name="lock_setup_confirm_sub">ASL Wallet आपका स्क्रीन लॉक इस्तेमाल करना चाहता है</string>
-    <string name="lock_setup_skip_uat">अभी छोड़ें (केवल UAT बिल्ड)</string>
+    <string name="lock_setup_not_now">अभी नहीं</string>
     <string name="expired_title">कृपया फिर से साइन इन करें</string>
     <string name="expired_body">आपकी सुरक्षा के लिए, लंबे समय बाद या किसी दूसरे फ़ोन से साइन आउट किया गया है।</string>
     <string name="expired_ok">साइन इन</string>
@@ -69,7 +79,15 @@
     <string name="err_insecure">कनेक्शन सुरक्षित नहीं है, इसलिए रोका गया। नेटवर्क बदलकर फिर कोशिश करें।</string>
     <string name="err_unknown">कुछ गलत हो गया। फिर से कोशिश करें।</string>
     <string name="err_otp_expired">कोड का समय खत्म हो गया। फिर से साइन इन करें।</string>
+    <string name="err_not_retailer">यह खाता यहाँ साइन इन नहीं कर सकता। कृपया अपने खाते के लिए निर्धारित ऐप का उपयोग करें।</string>
     <string name="lock_setup_none_title">इस फ़ोन में स्क्रीन लॉक नहीं है</string>
     <string name="lock_setup_none_body">फ़ोन सेटिंग में फ़िंगरप्रिंट, PIN, पैटर्न या पासवर्ड सेट करें, फिर वापस आएँ।</string>
     <string name="lock_setup_open_settings">स्क्रीन लॉक सेट करें</string>
+    <!-- Classic sign-in -->
+    <string name="auth_logo_desc">ASL वॉलेट</string>
+    <string name="auth_powered_by">द्वारा संचालित</string>
+    <string name="login_welcome_user">स्वागत है!</string>
+    <string name="otp_verify_title">OTP सत्यापित करें</string>
+    <string name="otp_resend_ring">%1$d से. में दोबारा भेजें</string>
+    <string name="common_back">वापस</string>
 </resources>

@@ -149,8 +149,10 @@ class ScannerViewModel @Inject constructor(
     init {
         if (session.device == null) viewModelScope.launch {
             val id = prefs.lastDevice()
-            // Default to the last one used, else Mantra L1 (the scanner ASL retailers mostly use).
-            val d = devices.firstOrNull { it.id == id } ?: devices.firstOrNull { it.name.contains("Mantra", true) } ?: devices.firstOrNull()
+            // The UAT demo scanner (if present) wins, so demo mode never trips the "scanner not installed" check.
+            // Otherwise the last one used, else Mantra L1 (the scanner ASL retailers mostly use).
+            val d = devices.firstOrNull { it.packageName == com.asl.wallet.feature.aeps.domain.Pid.SELF_PACKAGE }
+                ?: devices.firstOrNull { it.id == id } ?: devices.firstOrNull { it.name.contains("Mantra", true) } ?: devices.firstOrNull()
             session.device = d; _device.value = d
         }
     }
@@ -448,13 +450,15 @@ data class TxnState(
     val busy: Boolean = false,
     val error: String? = null,
     val showErrors: Boolean = false,
+    /** The customer's Aadhaar consent, ticked by default like the old app; scanning needs it. */
+    val consent: Boolean = true,
     val walletNote: Boolean = false,
 ) {
     val amount: BigDecimal? get() = Money.parse(amountText)
     val aadhaarOk: Boolean get() = Validators.isAadhaar(aadhaar)
     val mobileOk: Boolean get() = Validators.isMobile(mobile)
     val amountOk: Boolean get() = !type.needsAmount || (amount?.let { it >= MIN_AMOUNT && it <= MAX_AMOUNT && it.stripTrailingZeros().scale() <= 0 } == true)
-    val canScan: Boolean get() = aadhaarOk && mobileOk && bank != null && amountOk && !busy
+    val canScan: Boolean get() = aadhaarOk && mobileOk && bank != null && amountOk && consent && !busy
     val needsOtp: Boolean get() = type.needsCustomerOtp(amount)
 
     companion object { val MIN_AMOUNT = BigDecimal(100); val MAX_AMOUNT = BigDecimal(10_000) }
@@ -498,6 +502,8 @@ class AepsTransactionViewModel @Inject constructor(
     fun onBank(b: CustomerBank) = changed { it.copy(bank = b) }
 
     /** Scan pressed. Above ₹5,000 withdrawal: the customer OTP comes first. */
+    fun onConsent(on: Boolean) = _state.update { it.copy(consent = on) }
+
     fun onScanPressed(): Boolean {
         val s = _state.value
         if (!s.canScan) { _state.update { it.copy(showErrors = true) }; return false }
@@ -525,12 +531,12 @@ class AepsTransactionViewModel @Inject constructor(
 
     /** The bank's OTP reference goes with the transaction; the code itself goes into the PID options. */
     fun otpEntered(): Boolean {
-        if (_state.value.otp.length < 4) return false
+        if (_state.value.otp.length != 6) return false
         otpTxnId = pendingOtpRef
         return true
     }
 
-    /** Customer OTP to put into the scan (only during the above-₹5,000 flow). */
+    /** Customer OTP to put into the scan (only during the above-₹4,000 flow). */
     val scanOtp: String? get() = _state.value.otp.takeIf { otpTxnId != null && it.isNotEmpty() }
 
     fun cancelOtp() { timer?.cancel(); otpTxnId = null; pendingOtpRef = null; _state.update { it.copy(phase = TxnPhase.Form, otp = "") } }

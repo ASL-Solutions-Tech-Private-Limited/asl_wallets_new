@@ -1,5 +1,7 @@
 package com.asl.wallet.feature.home
 
+import com.asl.wallet.feature.home.domain.HomeLayout
+import com.asl.wallet.feature.home.domain.HomeSection
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.cash.turbine.test
 import com.asl.wallet.core.common.session.CurrentUser
@@ -7,13 +9,19 @@ import com.asl.wallet.core.common.session.UserSummary
 import com.asl.wallet.core.network.NetworkResult
 import com.asl.wallet.core.security.storage.StringCipher
 import com.asl.wallet.core.testing.MainDispatcherRule
+import com.asl.wallet.feature.home.data.BannerDto
 import com.asl.wallet.feature.home.data.DataStoreHomeLocalStore
 import com.asl.wallet.feature.home.data.HomeApi
+import com.asl.wallet.feature.home.data.HomeConfig
 import com.asl.wallet.feature.home.data.HomeLocalStore
 import com.asl.wallet.feature.home.data.HomeRepository
 import com.asl.wallet.feature.home.data.HomeRepositoryImpl
+import com.asl.wallet.feature.home.data.NewsDto
+import com.asl.wallet.feature.home.data.ProfileExtrasDto
 import com.asl.wallet.feature.home.data.ServiceDto
 import com.asl.wallet.feature.home.data.ServicesResult
+import com.asl.wallet.feature.home.data.toPromos
+import com.asl.wallet.feature.home.domain.HomePromos
 import com.asl.wallet.feature.home.domain.HomeService
 import com.asl.wallet.feature.home.domain.HomeSnapshot
 import com.asl.wallet.feature.home.domain.LedgerEntry
@@ -103,9 +111,13 @@ class ServiceCatalogueTest {
 
     @Test fun `AEPS opens in the app and Aadhaar Pay is hidden`() {
         val list = ServiceCatalogue.fromServer(listOf(dto("AEPS (KOTAK BANK)", 1), dto("Aadhaar Pay", 2), dto("AADHAR PAY", 3), dto("Micro ATM", 4)))
-        assertThat(list.map { it.name }).containsExactly("AEPS (KOTAK BANK)", "Micro ATM").inOrder()
+        assertThat(list.map { it.name }).containsExactly("AEPS", "Micro ATM").inOrder()
+        // Two AEPS banks from the server are one AEPS tile; the AEPS flow asks for the bank.
+        val two = ServiceCatalogue.fromServer(listOf(dto("AEPS (YES BANK)", 1), dto("DMT", 2), dto("AEPS (KOTAK BANK)", 3)))
+        assertThat(two.map { it.name }).containsExactly("AEPS", "DMT").inOrder()
+        assertThat(two.first().key).isEqualTo(ServiceCatalogue.AEPS_KEY)
         assertThat(list[0].destination).isEqualTo(ServiceDestination.App(ServiceCatalogue.AEPS_MODULE))
-        assertThat(list[1].destination).isEqualTo(ServiceDestination.ComingSoon)
+        assertThat(list[1].destination).isEqualTo(ServiceDestination.App(ServiceCatalogue.MATM_MODULE))
         assertThat(ServiceCatalogue.fallback().first { it.kind == ServiceKind.Aeps }.destination).isEqualTo(ServiceDestination.App(3))
     }
 
@@ -137,6 +149,30 @@ class ServiceCatalogueTest {
         assertThat(ServiceCatalogue.search(all, "  recharge ").map { it.name }).containsExactly("Mobile recharge", "DTH recharge")
         assertThat(ServiceCatalogue.search(all, "")).isEqualTo(all)
     }
+
+    @Test fun `profile news and banners are parsed, filtered and given full image urls`() {
+        val dto = ProfileExtrasDto(
+            news = listOf(
+                NewsDto(id = 3, notice_dt = "ALL SERVICES WORKING FINE", status = JsonPrimitive("ONE")),
+                NewsDto(id = 9, notice_dt = "   ", status = JsonPrimitive("ONE")),          // blank -> dropped
+                NewsDto(id = 4, notice_dt = "Hidden notice", status = JsonPrimitive(0)),    // inactive -> dropped
+            ),
+            banner = listOf(
+                BannerDto(id = 87, bannerimg = "pros1686810266.jpg", status = JsonPrimitive("ONE")),
+                BannerDto(id = 70, bannerimg = "https://cdn.x/full.png", status = JsonPrimitive("ONE")), // absolute kept
+                BannerDto(id = 5, bannerimg = "off.jpg", status = JsonPrimitive(0)),                     // inactive -> dropped
+                BannerDto(id = 6, bannerimg = " ", status = JsonPrimitive("ONE")),                       // blank -> dropped
+            ),
+        )
+        val promos = dto.toPromos("https://img.asl.test/banners/")
+        assertThat(promos.news.map { it.text }).containsExactly("ALL SERVICES WORKING FINE")
+        assertThat(promos.banners.map { it.imageUrl })
+            .containsExactly("https://img.asl.test/banners/pros1686810266.jpg", "https://cdn.x/full.png").inOrder()
+    }
+
+    @Test fun `empty profile payload yields empty promos so home keeps its defaults`() {
+        assertThat(ProfileExtrasDto().toPromos("https://img.asl.test/")).isEqualTo(HomePromos.EMPTY)
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -149,6 +185,9 @@ private class MemLocal : HomeLocalStore {
     override suspend fun saveRecent(recent: List<LedgerEntry>) { snap = HomeSnapshot(snap?.wallet, recent) }
     override fun pins(regno: Long): Flow<List<String>?> = pinsByRegno.map { it[regno] }
     override suspend fun savePins(regno: Long, keys: List<String>) { pinsByRegno.value = pinsByRegno.value + (regno to keys) }
+    val sectionsByRegno = MutableStateFlow<Map<Long, List<String>>>(emptyMap())
+    override fun sections(regno: Long): Flow<List<String>?> = sectionsByRegno.map { it[regno] }
+    override suspend fun saveSections(regno: Long, keys: List<String>) { sectionsByRegno.value = sectionsByRegno.value + (regno to keys) }
     override suspend fun clearCache() { snap = null }
 }
 
@@ -162,7 +201,7 @@ class HomeRepositoryTest {
         server.start()
         val api = Retrofit.Builder().baseUrl(server.url("/")).client(OkHttpClient())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build().create(HomeApi::class.java)
-        repo = HomeRepositoryImpl(api, local, json) { 1_000L }
+        repo = HomeRepositoryImpl(api, local, json, { 1_000L }, HomeConfig("https://img.asl.test/banners"))
     }
 
     @After fun tearDown() = server.shutdown()
@@ -206,10 +245,17 @@ class HomeRepositoryTest {
             {"id":2,"services_name":"SBI CSP","services_link":"https://csp.sbi.co.in","service_order":2,"status":"1"}]}""")
         val second = repo.services()
         assertThat(second.fromServer).isTrue()
-        assertThat(second.services.map { it.name }).containsExactly("AEPS", "SBI CSP").inOrder()
+        assertThat(second.services.map { it.name }).containsExactly("AEPS", "SBI CSP", "Payout").inOrder()
 
         respond(500, """{"status":false}""")
         assertThat(repo.services()).isEqualTo(second)
+    }
+
+    @Test fun `services are read from the object shape UAT sends now, and Payout is never added twice`() = runTest {
+        respond(200, """{"status":true,"data":{"totalServices":2,"services":[{"id":86,"services_name":"DMT","service_order":1,"status":1},{"id":9,"services_name":"Payout","service_order":2,"status":1}]}}""")
+        val r = repo.services()
+        assertThat(r.fromServer).isTrue()
+        assertThat(r.services.map { it.name }).containsExactly("DMT", "Payout").inOrder()
     }
 
     @Test fun `account and Aadhaar numbers in ledger text are masked (UAT row)`() {
@@ -275,6 +321,7 @@ private class FakeUser(u: UserSummary?) : CurrentUser {
     var loggedOut = false
     override val user: StateFlow<UserSummary?> = flow
     override suspend fun logout() { loggedOut = true; flow.value = null }
+    override fun updateAddress(address: String) {}
 }
 
 private class FakeHomeRepo : HomeRepository {
@@ -283,7 +330,7 @@ private class FakeHomeRepo : HomeRepository {
     var recentResult: NetworkResult<List<LedgerEntry>> = NetworkResult.Success(emptyList(), null)
     var servicesResult = ServicesResult(
         ServiceCatalogue.fromServer(
-            listOf(dto("AEPS", 1), dto("Micro ATM", 2), dto("Mobile recharge", 3), dto("IRCTC", 4, link = "https://www.irctc.co.in"), dto("FASTag", 5)),
+            listOf(dto("AEPS", 1), dto("Micro ATM", 2), dto("Mobile recharge", 3), dto("IRCTC", 4, link = "https://www.irctc.co.in"), dto("FASTag", 5), dto("LIC premium", 6)),
         ),
         fromServer = true,
     )
@@ -293,8 +340,14 @@ private class FakeHomeRepo : HomeRepository {
     override suspend fun wallet() = walletResult
     override suspend fun recent() = recentResult
     override suspend fun services() = servicesResult
+    var promosResult: NetworkResult<HomePromos> = NetworkResult.Success(HomePromos.EMPTY, null)
+    override suspend fun promos() = promosResult
     override fun pins(regno: Long): Flow<List<String>?> = pins
     override suspend fun savePins(regno: Long, keys: List<String>) { savedFor = regno; pins.value = keys }
+    val sections = MutableStateFlow<List<String>?>(null)
+    var sectionsSavedFor: Long? = null
+    override fun sections(regno: Long): Flow<List<String>?> = sections
+    override suspend fun saveSections(regno: Long, keys: List<String>) { sectionsSavedFor = regno; sections.value = keys }
 }
 
 class HomeViewModelTest {
@@ -318,18 +371,43 @@ class HomeViewModelTest {
         assertThat(s.offline).isFalse()
     }
 
-    @Test fun `balance hides itself after 10 seconds and again after being shown`() = runTest {
+    @Test fun `Arrange Home - saved order shows, moves and saves for this retailer, cancel keeps the old order`() = runTest {
+        repo.sections.value = listOf("recharge", "banking")
+        val (_, vm) = vm()
+        runCurrent()
+        // Saved sections first, the rest after in their default order.
+        assertThat(vm.state.value.sections.first()).isEqualTo(HomeSection.Recharge)
+        assertThat(vm.state.value.sections).hasSize(HomeSection.entries.size)
+
+        vm.startArrange()
+        vm.moveSection(5, 0) // Recent to the top
+        vm.cancelArrange()
+        assertThat(vm.state.value.sections.first()).isEqualTo(HomeSection.Recharge)
+
+        vm.startArrange()
+        vm.moveSection(0, 1)
+        vm.saveArrange()
+        runCurrent()
+        assertThat(vm.state.value.arranging).isNull()
+        assertThat(vm.state.value.sections.take(2)).containsExactly(HomeSection.Banking, HomeSection.Recharge).inOrder()
+        assertThat(repo.sectionsSavedFor).isEqualTo(6044L)
+        assertThat(repo.sections.value!!.take(2)).containsExactly("banking", "recharge").inOrder()
+
+        vm.startArrange(); vm.resetArrange(); vm.saveArrange(); runCurrent()
+        assertThat(vm.state.value.sections).isEqualTo(HomeLayout.DEFAULT)
+    }
+
+    @Test fun `balance shows by default and only hides when the retailer toggles it`() = runTest {
         val (_, vm) = vm()
         runCurrent()
         assertThat(vm.state.value.balanceHidden).isFalse()
-        advanceTimeBy(HomeViewModel.AUTO_HIDE_MS + 1)
+        // No auto-hide: it stays shown however long the screen is open (client request).
+        advanceTimeBy(60_000)
+        assertThat(vm.state.value.balanceHidden).isFalse()
+        vm.toggleBalance()
         assertThat(vm.state.value.balanceHidden).isTrue()
         vm.toggleBalance()
         assertThat(vm.state.value.balanceHidden).isFalse()
-        advanceTimeBy(HomeViewModel.AUTO_HIDE_MS - 1_000)
-        assertThat(vm.state.value.balanceHidden).isFalse()
-        advanceTimeBy(1_001)
-        assertThat(vm.state.value.balanceHidden).isTrue()
     }
 
     @Test fun `offline with a saved balance shows it and flags offline`() = runTest {
@@ -354,22 +432,28 @@ class HomeViewModelTest {
         assertThat(vm.state.value.offline).isFalse()
     }
 
-    @Test fun `no KYC locks - AEPS and Recharge open their modules, unbuilt services say coming soon`() = runTest {
+    @Test fun `no KYC locks - AEPS, Recharge, BBPS and Micro ATM open their modules, unbuilt services say coming soon`() = runTest {
         val (_, vm) = vm(retailer.copy(kycDone = false))
         runCurrent()
         val s = vm.state.value
         val aeps = s.services.first { it.name == "AEPS" }
         val mobile = s.services.first { it.name == "Mobile recharge" }
         val fastag = s.services.first { it.name == "FASTag" }
+        val matm = s.services.first { it.name == "Micro ATM" }
+        val lic = s.services.first { it.name == "LIC premium" }
         vm.events.test {
             vm.onServiceClick(aeps)
             assertThat(awaitItem()).isEqualTo(HomeEvent.OpenModule(3, aeps.key))
             vm.onServiceClick(mobile)
             assertThat(awaitItem()).isEqualTo(HomeEvent.OpenModule(ServiceCatalogue.RECHARGE_MODULE, mobile.key))
+            vm.onServiceClick(fastag)
+            assertThat(awaitItem()).isEqualTo(HomeEvent.OpenModule(ServiceCatalogue.BBPS_MODULE, fastag.key))
+            vm.onServiceClick(matm)
+            assertThat(awaitItem()).isEqualTo(HomeEvent.OpenModule(ServiceCatalogue.MATM_MODULE, matm.key))
         }
         assertThat(vm.state.value.sheet).isNull()
-        vm.onServiceClick(fastag)
-        assertThat(vm.state.value.sheet).isEqualTo(ServiceSheet.ComingSoon(fastag))
+        vm.onServiceClick(lic)
+        assertThat(vm.state.value.sheet).isEqualTo(ServiceSheet.ComingSoon(lic))
     }
 
     @Test fun `partner site opens only after confirming, with the https URL`() = runTest {
@@ -419,5 +503,24 @@ class HomeViewModelTest {
         runCurrent()
         vm.onQueryChange("atm")
         assertThat(vm.state.value.searchResults.map(HomeService::name)).containsExactly("Micro ATM")
+    }
+}
+
+class HomeLayoutTest {
+    @Test fun `parse keeps saved order, drops junk and repeats, and adds missing sections at the end`() {
+        assertThat(HomeLayout.parse(null)).isEqualTo(HomeLayout.DEFAULT)
+        val p = HomeLayout.parse(listOf("reports", "nope", "reports", " recharge "))
+        assertThat(p.take(2)).containsExactly(HomeSection.Reports, HomeSection.Recharge).inOrder()
+        assertThat(p.toSet()).isEqualTo(HomeSection.entries.toSet())
+        assertThat(p).hasSize(HomeSection.entries.size)
+    }
+
+    @Test fun `move shifts one section and clamps out-of-range targets`() {
+        val d = HomeLayout.DEFAULT
+        assertThat(HomeLayout.move(d, 2, 0).first()).isEqualTo(HomeSection.Recharge)
+        assertThat(HomeLayout.move(d, 0, 99).last()).isEqualTo(HomeSection.Banking)
+        assertThat(HomeLayout.move(d, 0, -5)).isEqualTo(d)
+        assertThat(HomeLayout.move(d, 42, 0)).isEqualTo(d)
+        assertThat(HomeLayout.parse(HomeLayout.keys(HomeLayout.move(d, 3, 1)))).isEqualTo(HomeLayout.move(d, 3, 1))
     }
 }

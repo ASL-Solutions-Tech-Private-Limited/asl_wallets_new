@@ -16,11 +16,39 @@ interface HomeApi {
     suspend fun accountInfo(): Response<ApiEnvelope<AccountInfoDto>>
 
     @GET("merchant/services")
-    suspend fun services(): Response<ApiEnvelope<List<ServiceDto>>>
+    suspend fun services(): Response<ApiEnvelope<kotlinx.serialization.json.JsonElement>>
 
     @GET("merchant/ledger-report")
     suspend fun ledger(@Query("page") page: Int = 1, @Query("limit") limit: Int = 3): Response<ApiEnvelope<List<LedgerDto>>>
+
+    /** Profile payload; the app reads only its `news` and `banner` arrays for the home marquee and slider. */
+    @GET("merchant/auth/profile")
+    suspend fun profile(): Response<ApiEnvelope<ProfileExtrasDto>>
 }
+
+/** Only the home bits of the profile response; everything else is ignored. */
+@Serializable
+data class ProfileExtrasDto(
+    val news: List<NewsDto> = emptyList(),
+    val banner: List<BannerDto> = emptyList(),
+)
+
+/** `status` "ONE" (and 1/"1"/true) means active; `notice_dt` is the line shown. */
+@Serializable
+data class NewsDto(
+    val id: Long? = null,
+    val notice_dt: String? = null,
+    val status: JsonPrimitive? = null,
+)
+
+/** `bannerimg` is a bare filename; the full URL is built with the configured base. */
+@Serializable
+data class BannerDto(
+    val id: Long? = null,
+    val bannerimg: String? = null,
+    val banner_type: Int? = null,
+    val status: JsonPrimitive? = null,
+)
 
 /** The server sends both snake_case and camelCase, and amounts as "23.00" or 23. Both are accepted. */
 @Serializable

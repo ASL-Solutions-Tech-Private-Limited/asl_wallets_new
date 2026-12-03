@@ -49,8 +49,6 @@ internal fun cleanTime(raw: String?): String? {
 /** Last 4 digits only, whatever the server sent (it may already be masked). */
 internal fun last4(raw: String?): String? = raw?.filter(Char::isDigit)?.takeIf { it.length >= 4 }?.takeLast(4)
 
-private fun mobileOrId(raw: String?): String? = raw?.let { if (it.length == 10 && it.all(Char::isDigit)) Masking.mobile(it) else it }
-
 /** "Cash Withdrawal" → "CW"; one word ("JIO") → "JI". */
 internal fun initials(s: String?): String {
     val words = s.orEmpty().split(' ', '·').map { it.trim() }.filter { w -> w.any(Char::isLetter) }
@@ -79,9 +77,10 @@ fun readRow(kind: ReportKind, o: JsonObject): ReportRow? {
             val isMobile = no != null && no.length == 10 && no.all(Char::isDigit)
             val op = o.str("operatorName") ?: "Recharge"
             val ref = o.str("operatorRefNo")
-            f.add(Field.Operator, op); f.add(if (isMobile) Field.Number else Field.SubscriberId, mobileOrId(no))
+            // Recharge report shows the full mobile / subscriber number (client request — the retailer needs it to match the recharge).
+            f.add(Field.Operator, op); f.add(if (isMobile) Field.Number else Field.SubscriberId, no)
             f.add(Field.OperatorRef, ref); f.add(Field.TxnId, servid)
-            ReportRow(kind, servid, listOfNotNull(op, mobileOrId(no)).joinToString(" · "), "Ref ${ref ?: "—"}", o.amt("amount"), Statuses.of(o.str("tranStatus")), day, time, f, complaintOf(o), initials(op))
+            ReportRow(kind, servid, listOfNotNull(op, no).joinToString(" · "), "Ref ${ref ?: "—"}", o.amt("amount"), Statuses.of(o.str("tranStatus")), day, time, f, complaintOf(o), initials(op))
         }
         ReportKind.Payout -> {
             val name = o.str("reqBene", "beneficiaryName") ?: "Bank transfer"
@@ -122,6 +121,34 @@ fun readRow(kind: ReportKind, o: JsonObject): ReportRow? {
             ReportRow(kind, servid, name, listOfNotNull(o.str("panTypeLabel"), o.str("appModeLabel"), o.str("applicationNo")).joinToString(" · "),
                 o.amt("appCharges"), Statuses.of(o.str("tranStatus")), Day.parse(o.str("tranDate")), cleanTime(o.str("tranTime")), f, complaintOf(o), initials(name),
                 serverAllowsComplaint = o.bool("canComplain") != false)
+        }
+        ReportKind.AddMoney -> {
+            // UAT 10 Nov 2026: {id, clientTxnId, orderId, amount, apiTag "PAYU", status SUCCESS/PENDING/FAILED,
+            // isPaymentComp ONE/ZERO, pInfo (the failure text on failures), inDate "10/11/2026", inTime "3:47:50 pm"}.
+            // The customer e-mail and mobile in each row are never read.
+            val txn = o.str("clientTxnId", "txnid") ?: servid
+            val via = o.str("apiTag")?.let { if (it.equals("PAYU", true)) "PayU" else it } ?: "PayU"
+            val status = Statuses.of(o.str("status"))
+            f.add(Field.Mode, via); f.add(Field.OrderId, o.str("orderId")); f.add(Field.TxnId, txn)
+            if (status == RowStatus.Failed) f.add(Field.Reason, o.str("pInfo")?.removePrefix("FAILED:")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("No Error", true) }?.let(::safeServerMessage))
+            ReportRow(kind, txn, "Wallet top-up · $via", txn, o.amt("amount"), status,
+                Day.parse(o.str("inDate")), cleanTime(o.str("inTime")), f, null, "AM")
+        }
+        ReportKind.Bbps -> {
+            // {servid/tranId, trandate, trantime, operatorName, operatorCode, rechargeNo/caNumber, consumerName,
+            //  amount, tranStatus SUCCESS/PENDING/FAILED, operatorRefNo, userOpeningBal/userClosingBal, tranMsg}.
+            val no = o.str("rechargeNo", "caNumber")
+            val op = o.str("operatorName", "consumerName") ?: "Bill payment"
+            val ref = o.str("operatorRefNo")
+            // The retailer needs the full consumer/bill number to match the payment (like the recharge report).
+            f.add(Field.Operator, o.str("operatorName"))
+            f.add(Field.Number, no)
+            f.add(Field.OperatorRef, ref)
+            f.add(Field.TxnId, servid)
+            ReportRow(
+                kind, servid, listOfNotNull(op, no).joinToString(" · "), "Ref ${ref ?: "—"}",
+                o.amt("amount"), Statuses.of(o.str("tranStatus")), day, time, f, complaintOf(o), initials(op),
+            )
         }
         ReportKind.Dmt -> {
             val name = o.str("beneficiaryName")?.replace(Regex("\\s+"), " ") ?: "Money transfer"
@@ -191,6 +218,13 @@ fun readSummary(kind: ReportKind?, meta: JsonElement?, totalFromPaging: Int?): S
         ReportKind.Matm -> { put(TotalKind.Amount, s.amt("totalAmount")); put(TotalKind.Commission, s.amt("totalCommission")) }
         ReportKind.Pan -> put(TotalKind.Amount, s.amt("totalCharges"))
         ReportKind.Dmt -> { put(TotalKind.Amount, s.amt("totalAmount")); put(TotalKind.Success, s.amt("successAmount")); put(TotalKind.Failed, s.amt("failureAmount")) }
+        ReportKind.AddMoney -> {
+            put(TotalKind.Amount, s.amt("totalAmount")); put(TotalKind.Success, s.amt("successAmount")); put(TotalKind.Pending, s.amt("pendingAmount"))
+        }
+        ReportKind.Bbps -> {
+            put(TotalKind.Amount, s.amt("totalAmount")); put(TotalKind.Success, s.amt("successAmount"))
+            put(TotalKind.Pending, s.amt("pendingAmount")); put(TotalKind.Failed, s.amt("failureAmount"))
+        }
     }
     return Summary(count, t)
 }
@@ -208,9 +242,12 @@ fun kindsFromServices(rows: List<JsonObject>): Set<ReportKind> {
             "payout" in n || "settlement" in n -> kinds += ReportKind.Payout
             "pan" in n.split(Regex("[^a-z]+")) || "nsdl" in n || "uti" in n.split(Regex("[^a-z]+")) -> kinds += ReportKind.Pan
             "recharge" in n || "prepaid" in n || "dth" in n || "mobile" in n -> kinds += ReportKind.Recharge
+            "bbps" in n || "bill payment" in n || "bill pay" in n || "bills" in n -> kinds += ReportKind.Bbps
         }
     }
     // Send to bank is a wallet feature every retailer has (Module 4), so its report always shows.
     kinds += ReportKind.Payout
+    // Add money (PayU top-ups) is a wallet feature too.
+    kinds += ReportKind.AddMoney
     return kinds
 }

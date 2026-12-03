@@ -63,9 +63,9 @@ class AuthRepositoryImpl @Inject constructor(
         return when (val r = safeApiCall(json, authenticated = false) { api.login(req) }) {
             is NetworkResult.Success -> {
                 local.saveLastLoginId(id.raw)
-                // Retailer-only: block a distributor / other role before an OTP is ever sent (the role is already
-                // in the login response). The verify path is gated again in completeSignIn as a safety net.
-                if (isNonRetailerRole(r.data.userType)) LoginOutcome.Failed(AuthError.NotRetailer)
+                // Retailers and distributors only: block super distributor / white-level before an OTP is ever
+                // sent (the role is already in the login response). completeSignIn gates the verify path too.
+                if (isBlockedRole(r.data.userType)) LoginOutcome.Failed(AuthError.NotRetailer)
                 else if (r.data.requiresOtp || r.data.accessToken == null) {
                     pending = Pending(id, password.toCharArray(), r.data.userType, now())
                     LoginOutcome.OtpRequired
@@ -136,9 +136,9 @@ class AuthRepositoryImpl @Inject constructor(
     private suspend fun completeSignIn(data: LoginData): LoginOutcome {
         val access = data.accessToken ?: return LoginOutcome.Failed(AuthError.Unknown)
         val refresh = data.refreshToken ?: return LoginOutcome.Failed(AuthError.Unknown)
-        // This app is for retailers only. Distributors / super distributors / white-level users have their own app,
-        // so we refuse the sign-in before saving any token or profile. (user, 21 Nov 2026)
-        if (isNonRetailerRole(data.userType)) return LoginOutcome.Failed(AuthError.NotRetailer)
+        // This app serves retailers and distributors. Super distributors / white-level users have their own app,
+        // so we refuse the sign-in before saving any token or profile. (user, 2 Dec 2026)
+        if (isBlockedRole(data.userType)) return LoginOutcome.Failed(AuthError.NotRetailer)
         tokenStore.save(SessionTokens(access, refresh))
         val user = data.data.toUser(data.userType)
         local.saveUser(user)
@@ -155,13 +155,14 @@ class AuthRepositoryImpl @Inject constructor(
 }
 
 /**
- * True for the non-retailer merchant/white-level roles this app must keep out. Matches the backend's own
- * normalisation (lowercase, strip spaces/_/-). Retailer and an absent/unknown role are allowed, so a retailer is
- * never locked out by a role-string variation; only the known other roles are blocked.
+ * True for the roles this app must keep out. The app serves Retailers and Distributors; Super Distributors and
+ * White-level users have their own app, so they are blocked. Matches the backend's own normalisation (lowercase,
+ * strip spaces/_/-). Retailer, Distributor and an absent/unknown role are allowed, so a valid user is never locked
+ * out by a role-string variation; only the known blocked roles are refused.
  */
-internal fun isNonRetailerRole(userType: String?): Boolean {
+internal fun isBlockedRole(userType: String?): Boolean {
     val n = userType?.lowercase()?.replace(Regex("[\\s_-]+"), "") ?: return false
-    return n in setOf("distributor", "superdistributor", "superdistributer", "whitelevel", "whitelabel", "whitelable")
+    return n in setOf("superdistributor", "superdistributer", "whitelevel", "whitelabel", "whitelable")
 }
 
 internal fun UserDto?.toUser(userType: String?): User {

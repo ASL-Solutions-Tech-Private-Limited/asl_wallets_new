@@ -248,15 +248,6 @@ fun LoginScreen(
         }
     }
 
-    if (s.lockedMessage != null) {
-        Box(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
-            StateView(AslIcons.Lock, StatePresets.errorColors, stringResource(R.string.locked_title), s.lockedMessage!!) {
-                AslPrimaryButton(stringResource(R.string.locked_reset), onClick = { vm.dismissLocked(); onForgot(s.parsedId?.raw) })
-                AslButton(stringResource(R.string.locked_back), onClick = vm::dismissLocked, style = AslButtonStyle.Outline, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        return
-    }
 
     // Classic look: the old login (navy → blue, big logo, white panel, navy pill button, "Powered by").
     ClassicAuthBackground(Modifier.fillMaxSize()) {
@@ -274,9 +265,16 @@ fun LoginScreen(
                         Text(stringResource(R.string.login_sub), style = AslTheme.type.body, color = c.textSecondary, textAlign = TextAlign.Center)
                     }
                     Column(Modifier.fillMaxWidth().shakeOn(s.error).riseIn(340), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (s.isLocked) {
+                            AlertBanner(
+                                kind = AlertKind.Error, icon = AslIcons.Lock,
+                                title = stringResource(R.string.locked_title),
+                                message = stringResource(R.string.locked_wait, "%d:%02d".format(s.lockSecondsLeft / 60, s.lockSecondsLeft % 60)),
+                            )
+                        }
                         AslTextField(
                             value = s.loginId, onValueChange = vm::onLoginIdChange, label = stringResource(R.string.login_id),
-                            keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, onImeAction = vm::onLoginIdDone,
+                            keyboardType = KeyboardType.Phone, maxLength = 10, imeAction = ImeAction.Next, onImeAction = vm::onLoginIdDone,
                             error = if (s.showIdError) stringResource(R.string.login_id_error) else null,
                         )
                         AslTextField(

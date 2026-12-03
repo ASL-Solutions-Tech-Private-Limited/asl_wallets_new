@@ -75,10 +75,13 @@ private const val LOGIN_OK = """{"status":true,"statusCode":200,"message":"User 
  "userpass":"${'$'}argon2id${'$'}secret","aadharno":"999941057058","panno":"ABCPS1234K","apitoken":"x"},
  "accessToken":"acc-1","refreshToken":"ref-1"}}"""
 private const val LOGIN_OTP = """{"status":true,"statusCode":200,"message":"OTP sent.","data":{"requiresOtp":true,"userType":"Retailer"}}"""
-private const val LOGIN_DISTRIBUTOR = """{"status":true,"statusCode":200,"message":"User login successful.","data":{"requiresOtp":false,"userType":"Super Distributor",
+// Super Distributor + White Level stay blocked (they have their own app); a plain Distributor is allowed in.
+private const val LOGIN_SUPER_DIST = """{"status":true,"statusCode":200,"message":"User login successful.","data":{"requiresOtp":false,"userType":"Super Distributor",
  "data":{"id":7,"regno":1007,"fname":"Dev","lname":"Roy","phone":"9800000001","email":"dev@example.com","company_name":"Dev Distribution","kyc_status":1},
  "accessToken":"acc-d","refreshToken":"ref-d"}}"""
-private const val LOGIN_DISTRIBUTOR_OTP = """{"status":true,"statusCode":200,"message":"OTP sent.","data":{"requiresOtp":true,"userType":"Distributor"}}"""
+private const val LOGIN_DISTRIBUTOR = """{"status":true,"statusCode":200,"message":"User login successful.","data":{"requiresOtp":false,"userType":"Distributor",
+ "data":{"id":8,"regno":1008,"fname":"Dina","lname":"Bose","phone":"9800000002","email":"dina@example.com","company_name":"Dina Distribution","kyc_status":1},
+ "accessToken":"acc-d2","refreshToken":"ref-d2"}}"""
 private const val WRONG_PW = """{"status":false,"statusCode":401,"message":"Invalid credentials. 4 attempt(s) remaining before account lockout."}"""
 
 class AuthRepositoryTest {
@@ -139,17 +142,19 @@ class AuthRepositoryTest {
         assertThat(repo.hasPendingOtp()).isFalse()
     }
 
-    @Test fun `a distributor is refused and no token is saved (retailer-only app)`() = runTest {
-        server.enqueue(MockResponse().setBody(LOGIN_DISTRIBUTOR))
+    @Test fun `a super distributor is refused and no token is saved`() = runTest {
+        server.enqueue(MockResponse().setBody(LOGIN_SUPER_DIST))
         assertThat(repo.login(LoginId.Mobile("9800000001"), "pw")).isEqualTo(LoginOutcome.Failed(AuthError.NotRetailer))
         assertThat(tokens.tokens.value).isNull()
         assertThat(local.user).isNull()
     }
 
-    @Test fun `a distributor is blocked before any OTP is sent`() = runTest {
-        server.enqueue(MockResponse().setBody(LOGIN_DISTRIBUTOR_OTP))
-        assertThat(repo.login(LoginId.Mobile("9800000001"), "pw")).isEqualTo(LoginOutcome.Failed(AuthError.NotRetailer))
-        assertThat(repo.hasPendingOtp()).isFalse() // never moved to the OTP step
+    @Test fun `a distributor can sign in (app serves retailers and distributors)`() = runTest {
+        server.enqueue(MockResponse().setBody(LOGIN_DISTRIBUTOR))
+        val r = repo.login(LoginId.Mobile("9800000002"), "pw")
+        assertThat(r).isInstanceOf(LoginOutcome.SignedIn::class.java)
+        assertThat((r as LoginOutcome.SignedIn).user.userType).isEqualTo("Distributor")
+        assertThat(tokens.tokens.value).isEqualTo(SessionTokens("acc-d2", "ref-d2"))
     }
 
     @Test fun `pending otp expires after 5 minutes`() = runTest {
@@ -178,10 +183,11 @@ class AuthRepositoryTest {
 }
 
 class LoginIdTest {
-    @Test fun `parses mobile and email`() {
+    @Test fun `parses mobile only, email is rejected`() {
         assertThat(LoginId.parse("98765 43210")).isEqualTo(LoginId.Mobile("9876543210"))
         assertThat(LoginId.parse("+91 9876543210")).isEqualTo(LoginId.Mobile("9876543210"))
-        assertThat(LoginId.parse("Ajay.ASLTech@Gmail.com")).isEqualTo(LoginId.Email("ajay.asltech@gmail.com"))
+        // Login is mobile-only now: an email no longer parses.
+        assertThat(LoginId.parse("Ajay.ASLTech@Gmail.com")).isNull()
         assertThat(LoginId.parse("12345")).isNull()
         assertThat(LoginId.parse("ajay@")).isNull()
         assertThat(LoginId.parse("5876543210")).isNull()
@@ -247,7 +253,7 @@ class AuthViewModelTest {
         repo.loginResult = LoginOutcome.SignedIn(demoUser)
         val s = session(this)
         val vm = LoginViewModel(repo, s, local)
-        vm.onLoginIdChange("ajay@example.com"); vm.onPasswordChange("Test@123")
+        vm.onLoginIdChange("9876543210"); vm.onPasswordChange("Test@123")
         vm.events.test {
             vm.submit()
             assertThat(awaitItem()).isEqualTo(AuthEvent.SignedIn(needsLockSetup = true))

@@ -124,8 +124,11 @@ fun AslTextField(
     val floating = focused || value.isNotEmpty()
     val p by animateFloatAsState(if (floating) 1f else 0f, spec, label = "label")
     val glow by animateFloatAsState(if (focused && error == null) 1f else 0f, spec, label = "glow")
+    // A clearly visible resting border so an empty field reads as an input well, not a label (c.outline is almost
+    // the same tone as the page background). Focus still stands out with the blue 2dp border + glow.
+    val restingBorder = c.textSecondary.copy(alpha = 0.38f)
     val borderColor by animateColorAsState(
-        when { error != null -> c.error; focused -> c.primaryEnd; locked -> c.outline.copy(alpha = 0.6f); else -> c.outline },
+        when { error != null -> c.error; focused -> c.primaryEnd; locked -> c.outline.copy(alpha = 0.6f); else -> restingBorder },
         if (still) snap() else tween(200), label = "border",
     )
     val labelColor by animateColorAsState(

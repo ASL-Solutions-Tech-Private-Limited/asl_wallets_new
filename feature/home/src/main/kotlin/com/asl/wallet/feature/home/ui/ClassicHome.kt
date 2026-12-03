@@ -1,6 +1,7 @@
 package com.asl.wallet.feature.home.ui
 
 import androidx.compose.runtime.mutableStateOf
+import coil.compose.AsyncImage
 import com.asl.wallet.feature.home.domain.ServiceCatalogue
 import com.asl.wallet.feature.home.domain.ServiceDestination
 import androidx.compose.animation.AnimatedVisibility
@@ -99,10 +100,11 @@ import com.asl.wallet.core.designsystem.theme.AslTheme
 import com.asl.wallet.feature.home.R
 import com.asl.wallet.feature.home.domain.HomeService
 import com.asl.wallet.feature.home.domain.HomeSection
+import com.asl.wallet.feature.home.domain.NewsItem
+import com.asl.wallet.feature.home.domain.PromoBanner
 import com.asl.wallet.feature.home.domain.ServiceGroup
 import com.asl.wallet.feature.home.domain.ServiceKind
 import kotlinx.coroutines.delay
-import java.math.BigDecimal
 import kotlin.math.absoluteValue
 
 /** Banking Services shows at most this many services, then "View More". */
@@ -157,7 +159,7 @@ internal fun ClassicHomeTab(
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp)) {
                 WalletCard1(state, vm, onWallet, onAddMoney, Modifier.padding(horizontal = 12.dp).popIn(0, rise = 20.dp))
-                NewsLine(Modifier.padding(top = 12.dp))
+                NewsLine(state.promos.news, Modifier.padding(top = 12.dp))
                 Column(
                     Modifier.padding(top = 12.dp).fillMaxWidth().popIn(120, rise = 60.dp)
                         .background(c.surface, AslShapes.sheet).padding(horizontal = 8.dp).padding(top = 10.dp, bottom = 12.dp),
@@ -204,7 +206,7 @@ internal fun ClassicHomeTab(
                                 }
                             }
 
-                            HomeSection.Banners -> BannerSlider(Modifier.popIn(delayMs))
+                            HomeSection.Banners -> BannerSlider(state.promos.banners, Modifier.popIn(delayMs))
 
                             HomeSection.Recharge -> {
                                 val mobile = stringResource(R.string.classic_mobile)
@@ -353,13 +355,19 @@ private fun BalanceBlock(state: HomeUiState, vm: HomeViewModel, onWallet: (() ->
         val hidden = state.balanceHidden
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val w = state.wallet
+            // Balance shows its value directly — no count-up animation (removed per request: the spin caused
+            // flicker and sideways jitter on every Show tap).
+            val shown = w?.let { Money.format(it.balance) }
             when {
                 state.loading && w == null -> Box(Modifier.padding(top = 4.dp).size(120.dp, 20.dp).clip(RoundedCornerShape(6.dp)).shimmer())
                 w == null -> Text("₹ —", style = AslTheme.type.title, color = ink)
+                // weight(fill = false): the balance yields leftover width to the fixed refresh/toggle
+                // controls (measured first), so they never get squeezed into a broken vertical wrap.
                 else -> Text(
-                    if (hidden) "₹ ••••" else Money.format(countUp(w.balance)),
-                    style = AslTheme.type.headline, color = ink,
-                    modifier = Modifier.clickable(role = Role.Button, onClickLabel = stringResource(if (hidden) R.string.home_show_balance else R.string.home_hide_balance), onClick = vm::toggleBalance),
+                    if (hidden) "₹ ••••" else shown!!,
+                    style = AslTheme.type.headline, color = ink, maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false)
+                        .clickable(role = Role.Button, onClickLabel = stringResource(if (hidden) R.string.home_show_balance else R.string.home_hide_balance), onClick = vm::toggleBalance),
                 )
             }
             val refresh = stringResource(R.string.classic_refresh)
@@ -387,6 +395,7 @@ private fun BalanceBlock(state: HomeUiState, vm: HomeViewModel, onWallet: (() ->
                 Text(
                     stringResource(if (hidden) R.string.home_show else R.string.home_hide),
                     style = AslTheme.type.caption.copy(fontWeight = FontWeight.SemiBold), color = ink,
+                    maxLines = 1, softWrap = false,
                 )
             }
         }
@@ -407,15 +416,6 @@ private fun BalanceBlock(state: HomeUiState, vm: HomeViewModel, onWallet: (() ->
     }
 }
 
-/** The balance counts up from 0 the first time it shows, and glides when it changes. */
-@Composable
-private fun countUp(target: BigDecimal): BigDecimal {
-    val still = reduceMotion()
-    val anim = remember { Animatable(if (still) target.toFloat() else 0f) }
-    LaunchedEffect(target) { if (still) anim.snapTo(target.toFloat()) else anim.animateTo(target.toFloat(), tween(900, easing = FastOutSlowInEasing)) }
-    return if (anim.value == target.toFloat()) target else BigDecimal(anim.value.toDouble()).setScale(2, java.math.RoundingMode.HALF_UP)
-}
-
 /** The old app's navy pill button with a blue shadow, plus a light shine. */
 @Composable
 private fun AddMoneyButton(onClick: () -> Unit) {
@@ -434,10 +434,12 @@ private fun AddMoneyButton(onClick: () -> Unit) {
 // ---------------------------------------------------------------- news line, banners, cards
 
 @Composable
-private fun NewsLine(modifier: Modifier = Modifier) {
+private fun NewsLine(news: List<NewsItem>, modifier: Modifier = Modifier) {
     val still = reduceMotion()
+    // Server news when present; otherwise the built-in line. Multiple items run together on one marquee.
+    val text = news.takeIf { it.isNotEmpty() }?.joinToString("        •        ") { it.text } ?: stringResource(R.string.classic_news)
     Text(
-        stringResource(R.string.classic_news), style = AslTheme.type.bodyStrong.copy(fontSize = AslTheme.type.label.fontSize),
+        text, style = AslTheme.type.bodyStrong.copy(fontSize = AslTheme.type.label.fontSize),
         color = if (AslTheme.colors.isDark) Color(0xFFCFE0FF) else Color(0xFF02105D),
         maxLines = if (still) 3 else 1,
         modifier = modifier.fillMaxWidth().background(if (AslTheme.colors.isDark) Color(0xFF0E2541) else Color(0xFFDCDCE7)).padding(10.dp)
@@ -447,9 +449,56 @@ private fun NewsLine(modifier: Modifier = Modifier) {
 
 private data class Banner(val title: Int, val sub: Int, val colors: List<Color>)
 
+/**
+ * Banner slider. With server banners it shows their images (Coil); with none it falls back to the built-in
+ * gradient banners so Home always shows something, matching the old app.
+ */
+@Composable
+private fun BannerSlider(serverBanners: List<PromoBanner>, modifier: Modifier) {
+    if (serverBanners.isNotEmpty()) { ImageBannerSlider(serverBanners, modifier); return }
+    DefaultBannerSlider(modifier)
+}
+
+/**
+ * Full-width image slider for server banners: slides every 5 s, dots at the bottom inside the card.
+ * If any banner image can't be loaded (not found, no network, bad url), it falls back to the built-in
+ * [DefaultBannerSlider] so Home never shows a blank card.
+ */
+@Composable
+private fun ImageBannerSlider(banners: List<PromoBanner>, modifier: Modifier) {
+    // Reset the fallback whenever the banner list changes (e.g. after a refresh).
+    var failed by remember(banners) { mutableStateOf(false) }
+    if (failed) { DefaultBannerSlider(modifier); return }
+
+    val pager = rememberPagerState { banners.size }
+    val still = reduceMotion()
+    LaunchedEffect(pager, banners.size) {
+        if (still || banners.size <= 1) return@LaunchedEffect
+        while (true) { delay(5_000); pager.animateScrollToPage((pager.currentPage + 1) % banners.size, animationSpec = tween(600, easing = FastOutSlowInEasing)) }
+    }
+    val shape = RoundedCornerShape(12.dp)
+    Box(modifier.padding(horizontal = 4.dp).fillMaxWidth().height(124.dp).shadow(3.dp, shape).clip(shape)) {
+        HorizontalPager(pager, modifier = Modifier.fillMaxSize()) { page ->
+            AsyncImage(
+                model = banners[page].imageUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize().background(AslTheme.colors.surface),
+            )
+        }
+        if (banners.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            repeat(banners.size) { i ->
+                val w by animateDpAsState(if (i == pager.currentPage) 16.dp else 6.dp, tween(350), label = "dot")
+                Box(Modifier.width(w).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (i == pager.currentPage) Color(0xFF5A5A5A) else Color.White))
+            }
+        }
+    }
+}
+
 /** Full-width banner slider (old SliderView): slides every 5 s, dots at the bottom inside the card. */
 @Composable
-private fun BannerSlider(modifier: Modifier) {
+private fun DefaultBannerSlider(modifier: Modifier) {
     val banners = remember {
         listOf(
             Banner(R.string.classic_banner1_t, R.string.classic_banner1_s, listOf(Color(0xFF03274B), Color(0xFF1976D2))),

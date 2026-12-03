@@ -4,6 +4,7 @@ import android.content.Context
 import com.asl.wallet.BuildConfig
 import com.asl.wallet.core.common.session.DeviceIdentity
 import com.asl.wallet.core.network.NetworkConfig
+import com.asl.wallet.feature.home.data.HomeConfig
 import com.asl.wallet.feature.profile.data.SupportContacts
 import com.asl.wallet.feature.wallet.payu.WalletConfig
 import com.asl.wallet.feature.recharge.ui.RechargeConfig
@@ -47,4 +48,8 @@ object AppModule {
     /** DTH customer details: on (API shared 5 Nov 2026). Recharge works without them. */
     @Provides
     fun rechargeConfig(): RechargeConfig = RechargeConfig(dthInfoEnabled = true)
+
+    /** Base URL for home banner image filenames. Placeholder until the real host is shared. */
+    @Provides
+    fun homeConfig(): HomeConfig = HomeConfig(bannerBaseUrl = BuildConfig.BANNER_IMAGE_BASE)
 }

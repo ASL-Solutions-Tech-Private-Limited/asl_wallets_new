@@ -7,6 +7,7 @@ import com.asl.wallet.core.common.session.UserSummary
 import com.asl.wallet.core.network.NetworkResult
 import com.asl.wallet.feature.home.data.HomeRepository
 import com.asl.wallet.feature.home.domain.HomeLayout
+import com.asl.wallet.feature.home.domain.HomePromos
 import com.asl.wallet.feature.home.domain.HomeSection
 import com.asl.wallet.feature.home.domain.HomeService
 import com.asl.wallet.feature.home.domain.LedgerEntry
@@ -60,6 +61,8 @@ data class HomeUiState(
     val recent: List<LedgerEntry> = emptyList(),
     val recentLoading: Boolean = true,
     val recentError: Boolean = false,
+    /** News + banners from the server; empty means Home shows its built-in defaults. */
+    val promos: HomePromos = HomePromos.EMPTY,
     val sheet: ServiceSheet? = null,
     val query: String = "",
     /** Keys being edited on "Edit Home services"; null when not editing. */
@@ -123,6 +126,7 @@ class HomeViewModel @Inject constructor(
             val wallet = async { repo.wallet() }
             val recent = async { repo.recent() }
             val services = async { repo.services() }
+            val promos = async { repo.promos() }
 
             val sv = services.await()
             _state.update { it.copy(services = sv.services, servicesFromServer = sv.fromServer) }
@@ -143,6 +147,8 @@ class HomeViewModel @Inject constructor(
                     is NetworkResult.Failure -> s.copy(recentError = s.recent.isEmpty(), recentLoading = false)
                 }
             }
+            // News/banners are best-effort: a failure or empty response keeps Home's built-in defaults.
+            (promos.await() as? NetworkResult.Success)?.let { p -> _state.update { it.copy(promos = p.data) } }
             _state.update { it.copy(refreshing = false) }
         }
     }

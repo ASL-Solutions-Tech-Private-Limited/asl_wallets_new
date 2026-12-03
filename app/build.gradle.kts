@@ -48,10 +48,15 @@ android {
         applicationId = "com.asl.wallet"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0.0-m6"
+        // Live launch: the last Play Store build was versionCode 35 / 1.3.5 (old app), so this must be higher to
+        // ship as an update under com.asl.wallet. Bump versionCode by 1 each release.
+        versionCode = 37
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+        // Prefix for home banner image filenames (bannerimg, e.g. "pros1686810266.jpg"). PLACEHOLDER until the
+        // real host is shared (user, 29 Nov 2026); move to the uat/live flavors if they end up differing.
+        buildConfigField("String", "BANNER_IMAGE_BASE", "\"https://www.payzones.net/\"")
     }
 
     flavorDimensions += "env"

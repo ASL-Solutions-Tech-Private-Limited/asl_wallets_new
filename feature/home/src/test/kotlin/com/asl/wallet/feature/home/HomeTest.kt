@@ -9,13 +9,19 @@ import com.asl.wallet.core.common.session.UserSummary
 import com.asl.wallet.core.network.NetworkResult
 import com.asl.wallet.core.security.storage.StringCipher
 import com.asl.wallet.core.testing.MainDispatcherRule
+import com.asl.wallet.feature.home.data.BannerDto
 import com.asl.wallet.feature.home.data.DataStoreHomeLocalStore
 import com.asl.wallet.feature.home.data.HomeApi
+import com.asl.wallet.feature.home.data.HomeConfig
 import com.asl.wallet.feature.home.data.HomeLocalStore
 import com.asl.wallet.feature.home.data.HomeRepository
 import com.asl.wallet.feature.home.data.HomeRepositoryImpl
+import com.asl.wallet.feature.home.data.NewsDto
+import com.asl.wallet.feature.home.data.ProfileExtrasDto
 import com.asl.wallet.feature.home.data.ServiceDto
 import com.asl.wallet.feature.home.data.ServicesResult
+import com.asl.wallet.feature.home.data.toPromos
+import com.asl.wallet.feature.home.domain.HomePromos
 import com.asl.wallet.feature.home.domain.HomeService
 import com.asl.wallet.feature.home.domain.HomeSnapshot
 import com.asl.wallet.feature.home.domain.LedgerEntry
@@ -143,6 +149,30 @@ class ServiceCatalogueTest {
         assertThat(ServiceCatalogue.search(all, "  recharge ").map { it.name }).containsExactly("Mobile recharge", "DTH recharge")
         assertThat(ServiceCatalogue.search(all, "")).isEqualTo(all)
     }
+
+    @Test fun `profile news and banners are parsed, filtered and given full image urls`() {
+        val dto = ProfileExtrasDto(
+            news = listOf(
+                NewsDto(id = 3, notice_dt = "ALL SERVICES WORKING FINE", status = JsonPrimitive("ONE")),
+                NewsDto(id = 9, notice_dt = "   ", status = JsonPrimitive("ONE")),          // blank -> dropped
+                NewsDto(id = 4, notice_dt = "Hidden notice", status = JsonPrimitive(0)),    // inactive -> dropped
+            ),
+            banner = listOf(
+                BannerDto(id = 87, bannerimg = "pros1686810266.jpg", status = JsonPrimitive("ONE")),
+                BannerDto(id = 70, bannerimg = "https://cdn.x/full.png", status = JsonPrimitive("ONE")), // absolute kept
+                BannerDto(id = 5, bannerimg = "off.jpg", status = JsonPrimitive(0)),                     // inactive -> dropped
+                BannerDto(id = 6, bannerimg = " ", status = JsonPrimitive("ONE")),                       // blank -> dropped
+            ),
+        )
+        val promos = dto.toPromos("https://img.asl.test/banners/")
+        assertThat(promos.news.map { it.text }).containsExactly("ALL SERVICES WORKING FINE")
+        assertThat(promos.banners.map { it.imageUrl })
+            .containsExactly("https://img.asl.test/banners/pros1686810266.jpg", "https://cdn.x/full.png").inOrder()
+    }
+
+    @Test fun `empty profile payload yields empty promos so home keeps its defaults`() {
+        assertThat(ProfileExtrasDto().toPromos("https://img.asl.test/")).isEqualTo(HomePromos.EMPTY)
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -171,7 +201,7 @@ class HomeRepositoryTest {
         server.start()
         val api = Retrofit.Builder().baseUrl(server.url("/")).client(OkHttpClient())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build().create(HomeApi::class.java)
-        repo = HomeRepositoryImpl(api, local, json) { 1_000L }
+        repo = HomeRepositoryImpl(api, local, json, { 1_000L }, HomeConfig("https://img.asl.test/banners"))
     }
 
     @After fun tearDown() = server.shutdown()
@@ -310,6 +340,8 @@ private class FakeHomeRepo : HomeRepository {
     override suspend fun wallet() = walletResult
     override suspend fun recent() = recentResult
     override suspend fun services() = servicesResult
+    var promosResult: NetworkResult<HomePromos> = NetworkResult.Success(HomePromos.EMPTY, null)
+    override suspend fun promos() = promosResult
     override fun pins(regno: Long): Flow<List<String>?> = pins
     override suspend fun savePins(regno: Long, keys: List<String>) { savedFor = regno; pins.value = keys }
     val sections = MutableStateFlow<List<String>?>(null)

@@ -625,8 +625,10 @@ fun HelpScreen(contacts: SupportContacts, onRaise: () -> Unit, onMyComplaints: (
             ListRow(stringResource(R.string.pf_raise), subtitle = stringResource(R.string.pf_raise_sub), icon = AslIcons.Alert, onClick = onRaise); Divider()
             ListRow(stringResource(R.string.pf_my_complaints), subtitle = stringResource(R.string.pf_my_complaints_sub), icon = AslIcons.Report, onClick = onMyComplaints)
         }
-        SectionHeader(stringResource(R.string.pf_sec_feedback))
-        ListCard { ListRow(stringResource(R.string.pf_rate), subtitle = stringResource(R.string.pf_rate_sub), icon = AslIcons.Star, onClick = onFeedback) }
+        // Feedback / Rate hidden for now (user, 30 Nov 2026) until the feedback API is ready. The
+        // FeedbackScreen/VM and the onFeedback route stay in place; re-add these two lines to bring it back.
+        // SectionHeader(stringResource(R.string.pf_sec_feedback))
+        // ListCard { ListRow(stringResource(R.string.pf_rate), subtitle = stringResource(R.string.pf_rate_sub), icon = AslIcons.Star, onClick = onFeedback) }
         SectionHeader(stringResource(R.string.pf_faq))
         ListCard {
             listOf(R.string.pf_faq1_q to R.string.pf_faq1_a, R.string.pf_faq2_q to R.string.pf_faq2_a, R.string.pf_faq3_q to R.string.pf_faq3_a).forEachIndexed { i, (q, a) ->

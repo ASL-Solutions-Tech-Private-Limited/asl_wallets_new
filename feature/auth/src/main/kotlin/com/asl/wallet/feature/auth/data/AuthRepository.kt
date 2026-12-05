@@ -7,6 +7,7 @@ import com.asl.wallet.core.network.NetworkResult
 import com.asl.wallet.core.network.safeApiCall
 import com.asl.wallet.feature.auth.domain.ActionResult
 import com.asl.wallet.feature.auth.domain.AuthError
+import com.asl.wallet.feature.auth.domain.DeviceRequestResult
 import com.asl.wallet.feature.auth.domain.LoginId
 import com.asl.wallet.feature.auth.domain.LoginOutcome
 import com.asl.wallet.feature.auth.domain.User
@@ -18,6 +19,8 @@ interface AuthRepository {
     suspend fun login(id: LoginId, password: String): LoginOutcome
     /** Needs the pending login from [login] (the API asks for the password again). */
     suspend fun verifyOtp(otp: String): LoginOutcome
+    /** Ask an admin to approve this device (sent after a login refused for a new device). */
+    suspend fun sendDeviceRequest(phone: String, reason: String): DeviceRequestResult
     suspend fun resendOtp(): ActionResult
     fun hasPendingOtp(): Boolean
     fun clearPending()
@@ -73,7 +76,7 @@ class AuthRepositoryImpl @Inject constructor(
                     completeSignIn(r.data)
                 }
             }
-            is NetworkResult.Failure -> r.toLoginFailure()
+            is NetworkResult.Failure -> r.asDeviceBlock(id.raw) ?: r.toLoginFailure()
         }
     }
 
@@ -96,7 +99,33 @@ class AuthRepositoryImpl @Inject constructor(
                 if (r.data.accessToken == null) LoginOutcome.Failed(AuthError.Unknown)
                 else completeSignIn(r.data).also { clearPending() }
             }
-            is NetworkResult.Failure -> r.toLoginFailure()
+            is NetworkResult.Failure -> r.asDeviceBlock(p.id.raw) ?: r.toLoginFailure()
+        }
+    }
+
+    override suspend fun sendDeviceRequest(phone: String, reason: String): DeviceRequestResult {
+        val body = DeviceRequestBody(
+            phone = phone,
+            deviceId = device.deviceId(),
+            deviceType = DEVICE_REQUEST_TYPE,
+            deviceName = device.deviceName(),
+            source = DEVICE_REQUEST_SOURCE,
+            reason = reason.trim(),
+            status = "pending",
+        )
+        return when (val r = safeApiCall(json, allowEmptyData = true, authenticated = false) { api.sendDeviceRequest(body) }) {
+            is NetworkResult.Success -> DeviceRequestResult.Submitted(r.message ?: DEVICE_REQUEST_OK)
+            is NetworkResult.Failure -> {
+                // The backend answers "already exists / approved" with status:false, which arrives here as Api.
+                val msg = (r as? NetworkResult.Failure.Api)?.let { safeServerMessage(it.message) }
+                when {
+                    msg != null && msg.contains("already approved", ignoreCase = true) -> DeviceRequestResult.AlreadyApproved(msg)
+                    msg != null && (msg.contains("already exists", ignoreCase = true) ||
+                        msg.contains("wait for", ignoreCase = true) ||
+                        msg.contains("pending", ignoreCase = true)) -> DeviceRequestResult.Pending(msg)
+                    else -> DeviceRequestResult.Failed(r.toAuthError())
+                }
+            }
         }
     }
 
@@ -151,8 +180,36 @@ class AuthRepositoryImpl @Inject constructor(
         /** Client identifiers the backend expects on auth requests. */
         private const val DEVICE_TYPE = "ANDROID"
         private const val SOURCE = "ASL Payzones"
+        /** send-device-request payload values (match the backend sample exactly). */
+        private const val DEVICE_REQUEST_TYPE = "android"
+        private const val DEVICE_REQUEST_SOURCE = "ANDROID"
+        private const val DEVICE_REQUEST_OK = "Device request submitted. Please wait for admin approval."
     }
 }
+
+/**
+ * True when a login failure is a device block (login returns 401 with the generic UNAUTHORIZED code, so we match
+ * on the message). Covers both "Device is not registered or approved…" and "Device approval status is pending…".
+ */
+internal fun isDeviceBlockError(message: String): Boolean {
+    val m = message.lowercase()
+    return m.contains("device") && (
+        m.contains("not registered") || m.contains("not approved") || m.contains("approval") ||
+            m.contains("device request") || m.contains("register your device") ||
+            m.contains("pending") || m.contains("wait for admin")
+        )
+}
+
+/** True when the device block is "already requested, awaiting approval" (vs a brand-new device). */
+internal fun isDevicePending(message: String): Boolean {
+    val m = message.lowercase()
+    return m.contains("pending") || m.contains("wait for admin") || m.contains("awaiting")
+}
+
+/** A login failure turned into [LoginOutcome.NewDevice] when it's a device block, else null. */
+private fun NetworkResult.Failure.asDeviceBlock(phone: String): LoginOutcome? =
+    (this as? NetworkResult.Failure.Api)?.takeIf { isDeviceBlockError(it.message) }
+        ?.let { LoginOutcome.NewDevice(phone, it.message, pending = isDevicePending(it.message)) }
 
 /**
  * True for the roles this app must keep out. The app serves Retailers and Distributors; Super Distributors and

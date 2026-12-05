@@ -90,4 +90,29 @@
     <string name="otp_verify_title">OTP सत्यापित करें</string>
     <string name="otp_resend_ring">%1$d से. में दोबारा भेजें</string>
     <string name="common_back">वापस</string>
+    <string name="common_cancel">रद्द करें</string>
+    <!-- New device approval -->
+    <string name="device_new_title">नया डिवाइस मिला</string>
+    <string name="device_new_body">यह डिवाइस अभी आपके खाते से जुड़ा नहीं है। यहाँ से साइन इन करने के लिए मंज़ूरी का अनुरोध भेजें।</string>
+    <string name="device_request_access">एक्सेस का अनुरोध करें</string>
+    <string name="device_pending_title">मंज़ूरी बाकी है</string>
+    <string name="device_pending_body">आपका डिवाइस अनुरोध एडमिन की मंज़ूरी का इंतज़ार कर रहा है। मंज़ूरी मिलते ही आप साइन इन कर पाएँगे।</string>
+    <string name="device_pending_ok">ठीक है</string>
+    <string name="device_req_title">नए डिवाइस का अनुरोध</string>
+    <string name="device_req_head">इस डिवाइस के इस्तेमाल का अनुरोध</string>
+    <string name="device_req_sub">बताएँ कि आप डिवाइस क्यों बदल रहे हैं। एक एडमिन इसे देखकर मंज़ूरी देगा।</string>
+    <string name="device_this">यह डिवाइस</string>
+    <string name="device_for_phone">%1$s के लिए</string>
+    <string name="device_reason">डिवाइस बदलने का कारण</string>
+    <string name="device_reason_new">नया फ़ोन</string>
+    <string name="device_reason_lost">पुराना फ़ोन खो गया</string>
+    <string name="device_reason_damaged">पुराना फ़ोन टूट गया</string>
+    <string name="device_reason_sold">फ़ोन बेच/बदल दिया</string>
+    <string name="device_reason_other">अन्य</string>
+    <string name="device_reason_other_label">अपना कारण लिखें</string>
+    <string name="device_reason_hint">ऊपर से कोई कारण चुनें, या अपना कारण लिखें।</string>
+    <string name="device_submit">अनुरोध भेजें</string>
+    <string name="device_sent_title">अनुरोध भेजा गया</string>
+    <string name="device_approved_title">डिवाइस मंज़ूर</string>
+    <string name="device_back_to_login">साइन इन पर वापस जाएँ</string>
 </resources>

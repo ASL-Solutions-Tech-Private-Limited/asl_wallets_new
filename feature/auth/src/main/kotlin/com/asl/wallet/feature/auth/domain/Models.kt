@@ -41,7 +41,25 @@ sealed interface LoginOutcome {
     /** The server wants a 6-digit OTP before issuing tokens. */
     data object OtpRequired : LoginOutcome
     data class Locked(val message: String) : LoginOutcome
+    /**
+     * The credentials were correct but this device is blocked at login (401):
+     * - [pending] = false: the device isn't registered yet → the app offers to send an approval request.
+     * - [pending] = true: a request was already sent and is awaiting admin approval → the app just informs.
+     * [phone] is the login identifier used for the request; [message] is the server's text to show.
+     */
+    data class NewDevice(val phone: String, val message: String, val pending: Boolean) : LoginOutcome
     data class Failed(val error: AuthError) : LoginOutcome
+}
+
+/** Result of sending a new-device approval request to the backend. */
+sealed interface DeviceRequestResult {
+    /** A fresh request was created and is pending admin approval. */
+    data class Submitted(val message: String) : DeviceRequestResult
+    /** A request for this device already exists and is still waiting for approval. */
+    data class Pending(val message: String) : DeviceRequestResult
+    /** This device is already approved — the user can just sign in again. */
+    data class AlreadyApproved(val message: String) : DeviceRequestResult
+    data class Failed(val error: AuthError) : DeviceRequestResult
 }
 
 sealed interface AuthError {

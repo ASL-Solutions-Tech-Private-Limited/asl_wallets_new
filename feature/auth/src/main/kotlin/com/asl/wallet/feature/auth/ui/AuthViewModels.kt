@@ -9,6 +9,7 @@ import com.asl.wallet.feature.auth.data.AuthLocalStore
 import com.asl.wallet.feature.auth.data.AuthRepository
 import com.asl.wallet.feature.auth.domain.ActionResult
 import com.asl.wallet.feature.auth.domain.AuthError
+import com.asl.wallet.feature.auth.domain.DeviceRequestResult
 import com.asl.wallet.feature.auth.domain.LoginId
 import com.asl.wallet.feature.auth.domain.LoginOutcome
 import com.asl.wallet.feature.auth.session.SessionManager
@@ -69,6 +70,9 @@ class OnboardingViewModel @Inject constructor(private val local: AuthLocalStore)
 
 /* ------------------------------------------------ Login ------------------------------------------------- */
 
+/** Shown in the device-block dialog after login. [pending] = already requested, awaiting approval. */
+data class NewDevicePrompt(val phone: String, val message: String, val pending: Boolean)
+
 data class LoginUiState(
     val loginId: String = "",
     val password: String = "",
@@ -77,6 +81,8 @@ data class LoginUiState(
     val showIdError: Boolean = false,
     /** Seconds left on a temporary account lockout (0 = not locked). Shown as a live countdown; no reset is offered. */
     val lockSecondsLeft: Int = 0,
+    /** Non-null when the login was refused because this device isn't approved: the UI shows the request dialog. */
+    val newDevice: NewDevicePrompt? = null,
 ) {
     val parsedId: LoginId? get() = LoginId.parse(loginId)
     val isLocked: Boolean get() = lockSecondsLeft > 0
@@ -162,10 +168,14 @@ class LoginViewModel @Inject constructor(
                     _events.send(AuthEvent.GoToOtp)
                 }
                 is LoginOutcome.Locked -> startLockCountdown(r.message)
+                is LoginOutcome.NewDevice -> _state.update { it.copy(loading = false, password = "", newDevice = NewDevicePrompt(r.phone, r.message, r.pending)) }
                 is LoginOutcome.Failed -> _state.update { it.copy(loading = false, password = "", error = r.error) }
             }
         }
     }
+
+    /** Dismiss the new-device dialog (the user tapped Cancel or chose to continue to the request screen). */
+    fun dismissNewDevice() = _state.update { it.copy(newDevice = null) }
 }
 
 /* ------------------------------------------------- OTP -------------------------------------------------- */
@@ -221,6 +231,7 @@ class OtpViewModel @Inject constructor(
                     if (left <= 0) startCoolDown()
                 }
                 is LoginOutcome.Locked -> _state.update { it.copy(loading = false, otp = "", error = AuthError.Server(r.message)) }
+                is LoginOutcome.NewDevice -> _state.update { it.copy(loading = false, otp = "", error = AuthError.Server(r.message)) }
                 LoginOutcome.OtpRequired -> _state.update { it.copy(loading = false, error = AuthError.Unknown) }
             }
         }
@@ -333,6 +344,41 @@ class ForgotPasswordViewModel @Inject constructor(
         timer?.cancel()
         timer = viewModelScope.launch {
             for (s in RESEND_SECONDS downTo 0) { _state.update { it.copy(resendIn = s) }; if (s > 0) delay(1_000) }
+        }
+    }
+}
+
+/* ------------------------------------------ New device request ------------------------------------------ */
+
+data class DeviceRequestUiState(
+    val reason: String = "",
+    val loading: Boolean = false,
+    val error: AuthError? = null,
+    /** Set once the request resolves: the server message to show. [approved] = the device is already usable. */
+    val doneMessage: String? = null,
+    val approved: Boolean = false,
+) {
+    val canSubmit: Boolean get() = reason.trim().length >= 3 && !loading && doneMessage == null
+}
+
+@HiltViewModel
+class DeviceRequestViewModel @Inject constructor(private val repository: AuthRepository) : ViewModel() {
+    private val _state = MutableStateFlow(DeviceRequestUiState())
+    val state: StateFlow<DeviceRequestUiState> = _state.asStateFlow()
+
+    fun onReason(v: String) = _state.update { it.copy(reason = v.take(500), error = null) }
+
+    fun submit(phone: String) {
+        val s = _state.value
+        if (!s.canSubmit) return
+        _state.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            when (val r = repository.sendDeviceRequest(phone, s.reason)) {
+                is DeviceRequestResult.Submitted -> _state.update { it.copy(loading = false, doneMessage = r.message, approved = false) }
+                is DeviceRequestResult.Pending -> _state.update { it.copy(loading = false, doneMessage = r.message, approved = false) }
+                is DeviceRequestResult.AlreadyApproved -> _state.update { it.copy(loading = false, doneMessage = r.message, approved = true) }
+                is DeviceRequestResult.Failed -> _state.update { it.copy(loading = false, error = r.error) }
+            }
         }
     }
 }

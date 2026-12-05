@@ -34,6 +34,10 @@ interface AuthApi {
     @POST("merchant/auth/reset-password")
     suspend fun resetPassword(@Body body: ResetPasswordRequest): Response<ApiEnvelope<JsonElement>>
 
+    @Headers(ApiHeaders.NO_AUTH_VALUE)
+    @POST("merchant/send-device-request")
+    suspend fun sendDeviceRequest(@Body body: DeviceRequestBody): Response<ApiEnvelope<JsonElement>>
+
     @POST("merchant/auth/logout")
     suspend fun logout(@Body body: LogoutRequest): Response<ApiEnvelope<JsonElement>>
 
@@ -84,6 +88,23 @@ data class ResetPasswordRequest(
     val otp: String,
     @SerialName("new_password") val newPassword: String,
     @SerialName("confirm_password") val confirmPassword: String,
+)
+
+/**
+ * Payload for `merchant/send-device-request`. Sent when a login is refused because the device isn't approved.
+ * Shape matches the backend sample exactly (device_type "android", source "ANDROID", status "pending").
+ */
+@Serializable
+data class DeviceRequestBody(
+    val phone: String,
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("device_type") val deviceType: String,
+    @SerialName("device_name") val deviceName: String,
+    val source: String,
+    val reason: String,
+    // No default: kotlinx.serialization omits default values (encodeDefaults is off), which would drop status
+    // from the request. The repository always passes "pending".
+    val status: String,
 )
 
 @Serializable

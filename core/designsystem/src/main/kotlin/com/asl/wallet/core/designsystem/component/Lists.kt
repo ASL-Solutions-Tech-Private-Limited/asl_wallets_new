@@ -236,7 +236,7 @@ data class ServiceItem(
 
 /** Four-column service grid (Home, All services). Tiles pop in one after another; [startDelayMs] offsets a later grid. */
 @Composable
-fun ServiceGrid(items: List<ServiceItem>, onClick: (ServiceItem) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false, startDelayMs: Int = 150, columns: Int = 4) {
+fun ServiceGrid(items: List<ServiceItem>, onClick: (ServiceItem) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false, startDelayMs: Int = 150, columns: Int = 4, onceKey: String? = null) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // [columns] is the phone baseline; wider screens (tablet, landscape) add columns, never fewer, and never
         // more than there are items — so a 3-item row never spreads into empty gaps on a big screen.
@@ -245,7 +245,10 @@ fun ServiceGrid(items: List<ServiceItem>, onClick: (ServiceItem) -> Unit, modifi
             items.chunked(cols).forEachIndexed { r, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEachIndexed { i, item ->
-                        ServiceTile(item, { onClick(item) }, Modifier.weight(1f).popIn(startDelayMs + (r * cols + i) * 50), compact)
+                        val idx = r * cols + i
+                        // [onceKey] (when set) makes the tiles bounce in only the first time this grid is shown per
+                        // app run — so a screen you return to (the dashboard) doesn't replay the stagger each visit.
+                        ServiceTile(item, { onClick(item) }, Modifier.weight(1f).popIn(startDelayMs + idx * 50, once = onceKey?.let { "$it#$idx" }), compact)
                     }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }

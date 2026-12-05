@@ -119,7 +119,9 @@ class WalletRepositoryImpl @Inject constructor(
     override suspend fun addMoneyInfo() = safeApiCall(json) { api.addMoneyInfo() }.map { d ->
         AddMoneyInfo(
             balance = d.wallet?.balanceAmt.amount() ?: d.wallet?.balance_amt.amount(),
-            limits = d.limits.toLimits(DEFAULT_ADD_LIMITS),
+            // Add money is fixed at ₹500–₹2,000 in the app. The server still sends a minimum of ₹1 today, so we
+            // don't trust d.limits here: the app enforces 500/2000 itself. (The server checks again on its side.)
+            limits = ADD_MONEY_LIMITS,
             modes = d.paymentModes,
         )
     }
@@ -286,6 +288,8 @@ class WalletRepositoryImpl @Inject constructor(
         const val PAGE = 20
         /** Used only if the server sends no limits; the server checks again either way. */
         val DEFAULT_ADD_LIMITS = Limits(BigDecimal(500), BigDecimal(2000))
+        /** Add money is fixed at ₹500–₹2,000 in the app, regardless of the (currently ₹1) minimum the server sends. */
+        val ADD_MONEY_LIMITS = Limits(BigDecimal(500), BigDecimal(2000))
         val DEFAULT_SEND_LIMITS = Limits(BigDecimal(100), BigDecimal(50000))
         /** The payout API's paymentMode values (like DMT): IMPS first (instant). */
         val PAYOUT_MODES = listOf("IMPS", "NEFT")

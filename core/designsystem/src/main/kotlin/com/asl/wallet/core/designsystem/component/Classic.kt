@@ -150,11 +150,25 @@ fun Modifier.shine(periodMs: Int = 4_000, delayMs: Int = 1_200, alpha: Float = 0
     }
 }
 
-/** Entrance: rises and fades in after [delayMs] (stagger tiles by index). Visible at once when animations are off. */
-fun Modifier.popIn(delayMs: Int = 0, rise: Dp = 14.dp): Modifier = composed {
+/**
+ * Entrance: rises and fades in after [delayMs] (stagger tiles by index). Visible at once when animations are off.
+ *
+ * Pass a stable [once] key to animate only the first time per app run: a screen you keep returning to (e.g. the
+ * dashboard) then shows instantly on re-entry instead of replaying the bounce each time. Omit [once] to keep the
+ * entrance on every appearance (the default, for screens you open fresh).
+ */
+fun Modifier.popIn(delayMs: Int = 0, rise: Dp = 14.dp, once: String? = null): Modifier = composed {
     if (reduceMotion()) return@composed this
-    val p = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { p.animateTo(1f, tween(420, delayMillis = delayMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    val alreadyPopped = once != null && once in poppedOnce
+    val p = remember { Animatable(if (alreadyPopped) 1f else 0f) }
+    LaunchedEffect(once) {
+        if (!alreadyPopped) {
+            // Mark it done as the animation starts: if the user leaves mid-bounce, the next visit shows it settled
+            // rather than replaying from the start.
+            if (once != null) poppedOnce.add(once)
+            p.animateTo(1f, tween(420, delayMillis = delayMs, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+    }
     val risePx = with(LocalDensity.current) { rise.toPx() }
     graphicsLayer {
         alpha = p.value
@@ -163,6 +177,9 @@ fun Modifier.popIn(delayMs: Int = 0, rise: Dp = 14.dp): Modifier = composed {
         scaleX = s; scaleY = s
     }
 }
+
+/** Keys that have already run their [popIn] once this app run, so a reused screen animates only the first time. */
+private val poppedOnce = java.util.Collections.synchronizedSet(HashSet<String>())
 
 /** Squashes slightly while pressed (pair with the same [interaction] on the clickable). */
 fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 0.9f): Modifier = composed {

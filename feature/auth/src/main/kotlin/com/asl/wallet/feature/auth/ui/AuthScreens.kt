@@ -80,6 +80,7 @@ import com.asl.wallet.core.designsystem.component.AslPrimaryButton
 import com.asl.wallet.core.designsystem.component.AslTextField
 import com.asl.wallet.core.designsystem.component.AslTopBar
 import com.asl.wallet.core.designsystem.component.BigIcon
+import com.asl.wallet.core.designsystem.component.ChoiceChips
 import com.asl.wallet.core.designsystem.component.Divider
 import com.asl.wallet.core.designsystem.component.ListCard
 import com.asl.wallet.core.designsystem.component.ListRow
@@ -231,6 +232,7 @@ fun LoginScreen(
     onOtp: () -> Unit,
     onSignedIn: (needsLockSetup: Boolean) -> Unit,
     onForgot: (prefill: String?) -> Unit,
+    onNewDevice: (phone: String) -> Unit,
     showSessionExpired: Boolean,
     onSessionExpiredShown: () -> Unit,
     vm: LoginViewModel = hiltViewModel(),
@@ -306,6 +308,57 @@ fun LoginScreen(
     }
 
     if (showSessionExpired) SessionExpiredDialog(onSignIn = onSessionExpiredShown)
+
+    s.newDevice?.let { nd ->
+        if (nd.pending) {
+            DevicePendingDialog(message = nd.message, onOk = vm::dismissNewDevice)
+        } else {
+            NewDeviceDialog(
+                message = nd.message,
+                onRequest = { vm.dismissNewDevice(); onNewDevice(nd.phone) },
+                onDismiss = vm::dismissNewDevice,
+            )
+        }
+    }
+}
+
+/** A new, unapproved device was used to sign in. Offers to send an approval request. */
+@Composable
+private fun NewDeviceDialog(message: String, onRequest: () -> Unit, onDismiss: () -> Unit) {
+    val c = AslTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { BigIcon(AslIcons.Shield, AslGradients.action, size = 56.dp) },
+        title = { Text(stringResource(R.string.device_new_title), style = AslTheme.type.headline, color = c.textPrimary, textAlign = TextAlign.Center) },
+        text = {
+            Text(
+                message.ifBlank { stringResource(R.string.device_new_body) },
+                style = AslTheme.type.body, color = c.textSecondary, textAlign = TextAlign.Center,
+            )
+        },
+        confirmButton = { AslButton(stringResource(R.string.device_request_access), onClick = onRequest) },
+        dismissButton = { AslButton(stringResource(R.string.common_cancel), onClick = onDismiss, style = AslButtonStyle.Outline) },
+        containerColor = c.surface,
+    )
+}
+
+/** The device request was already sent and is waiting for an admin to approve it. Inform only. */
+@Composable
+private fun DevicePendingDialog(message: String, onOk: () -> Unit) {
+    val c = AslTheme.colors
+    AlertDialog(
+        onDismissRequest = onOk,
+        icon = { BigIcon(AslIcons.Info, AslGradients.pending, size = 56.dp) },
+        title = { Text(stringResource(R.string.device_pending_title), style = AslTheme.type.headline, color = c.textPrimary, textAlign = TextAlign.Center) },
+        text = {
+            Text(
+                message.ifBlank { stringResource(R.string.device_pending_body) },
+                style = AslTheme.type.body, color = c.textSecondary, textAlign = TextAlign.Center,
+            )
+        },
+        confirmButton = { AslButton(stringResource(R.string.device_pending_ok), onClick = onOk) },
+        containerColor = c.surface,
+    )
 }
 
 /** A polished replacement for the stock session-expired alert: a glowing lock badge, clear copy, one primary action. */
@@ -507,6 +560,68 @@ fun PasswordChangedScreen(onGoToLogin: () -> Unit) {
         StateView(AslIcons.Check, StatePresets.okColors, stringResource(R.string.changed_title), stringResource(R.string.changed_body)) {
             AslPrimaryButton(stringResource(R.string.changed_go), onClick = onGoToLogin)
         }
+    }
+}
+
+/* ------------------------------------------ New device request ------------------------------------------ */
+
+/**
+ * Reached when a login is refused for an unapproved device. The retailer gives a reason and sends a request;
+ * an admin approves it, after which they can sign in from this phone.
+ */
+@Composable
+fun NewDeviceRequestScreen(phone: String, onDone: () -> Unit, onBack: () -> Unit, vm: DeviceRequestViewModel = hiltViewModel()) {
+    SecureScreen()
+    val c = AslTheme.colors
+    val s by vm.state.collectAsStateWithLifecycle()
+    BackHandler(onBack = onBack)
+
+    if (s.doneMessage != null) {
+        Box(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
+            StateView(
+                icon = if (s.approved) AslIcons.Check else AslIcons.Shield,
+                iconColors = if (s.approved) StatePresets.okColors else AslGradients.pending,
+                title = stringResource(if (s.approved) R.string.device_approved_title else R.string.device_sent_title),
+                message = s.doneMessage!!,
+            ) {
+                AslPrimaryButton(stringResource(R.string.device_back_to_login), onClick = onDone)
+            }
+        }
+        return
+    }
+
+    AuthScaffold(stringResource(R.string.device_req_title), onBack = onBack) {
+        BigIcon(AslIcons.Phone, AslGradients.action, Modifier.align(Alignment.CenterHorizontally), 64.dp)
+        Text(stringResource(R.string.device_req_head), style = AslTheme.type.title, color = c.textPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text(stringResource(R.string.device_req_sub), style = AslTheme.type.body, color = c.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+
+        // Which device this request is for (shown for reassurance; the exact id is attached automatically).
+        ListCard {
+            ListRow(
+                title = android.os.Build.MODEL ?: stringResource(R.string.device_this),
+                subtitle = stringResource(R.string.device_for_phone, phone),
+                icon = AslIcons.Phone, iconColors = AslGradients.action, trailing = null,
+            )
+        }
+
+        Text(stringResource(R.string.device_reason), style = AslTheme.type.label, color = c.textPrimary, modifier = Modifier.fillMaxWidth())
+        // Preset reasons are quick-fill: tapping one drops its text into the field below, which stays editable
+        // so the retailer can tweak it or type their own. The chip highlights while the field matches it.
+        val presetLabels = listOf(
+            stringResource(R.string.device_reason_new),
+            stringResource(R.string.device_reason_lost),
+            stringResource(R.string.device_reason_damaged),
+            stringResource(R.string.device_reason_sold),
+        )
+        val selected = presetLabels.indexOf(s.reason).takeIf { it >= 0 }
+        ChoiceChips(presetLabels, selected, onSelect = { vm.onReason(presetLabels[it]) })
+        AslTextField(
+            value = s.reason, onValueChange = vm::onReason, label = stringResource(R.string.device_reason_other_label),
+            maxLength = 500, imeAction = ImeAction.Done, onImeAction = { vm.submit(phone) },
+            error = s.error?.let { authErrorText(it) },
+        )
+        Text(stringResource(R.string.device_reason_hint), style = AslTheme.type.caption, color = c.textSecondary)
+        AslPrimaryButton(stringResource(R.string.device_submit), onClick = { vm.submit(phone) }, enabled = s.canSubmit || s.loading, loading = s.loading)
     }
 }
 

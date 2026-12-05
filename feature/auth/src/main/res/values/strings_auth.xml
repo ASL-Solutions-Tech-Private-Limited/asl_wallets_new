@@ -90,4 +90,29 @@
     <string name="otp_verify_title">Verify OTP</string>
     <string name="otp_resend_ring">Resend in %1$d s</string>
     <string name="common_back">Back</string>
+    <string name="common_cancel">Cancel</string>
+    <!-- New device approval -->
+    <string name="device_new_title">New device detected</string>
+    <string name="device_new_body">This device isn\'t registered to your account yet. Send a request for approval to sign in from here.</string>
+    <string name="device_request_access">Request access</string>
+    <string name="device_pending_title">Approval pending</string>
+    <string name="device_pending_body">Your device request is waiting for admin approval. You\'ll be able to sign in once it\'s approved.</string>
+    <string name="device_pending_ok">Got it</string>
+    <string name="device_req_title">New device request</string>
+    <string name="device_req_head">Request to use this device</string>
+    <string name="device_req_sub">Tell us why you\'re changing your device. An admin will review and approve it.</string>
+    <string name="device_this">This device</string>
+    <string name="device_for_phone">For %1$s</string>
+    <string name="device_reason">Reason for changing device</string>
+    <string name="device_reason_new">New phone</string>
+    <string name="device_reason_lost">Old phone lost</string>
+    <string name="device_reason_damaged">Old phone damaged</string>
+    <string name="device_reason_sold">Sold / changed phone</string>
+    <string name="device_reason_other">Other</string>
+    <string name="device_reason_other_label">Type your reason</string>
+    <string name="device_reason_hint">Tap a reason above, or type your own.</string>
+    <string name="device_submit">Send request</string>
+    <string name="device_sent_title">Request sent</string>
+    <string name="device_approved_title">Device approved</string>
+    <string name="device_back_to_login">Back to sign in</string>
 </resources>

@@ -216,7 +216,7 @@ internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = 
 @Composable
 internal fun PoweredBy(modifier: Modifier = Modifier) {
     val still = reduceMotion()
-    val logos = listOf(R.drawable.auth_partner_hdfc, R.drawable.auth_partner_dbs, R.drawable.auth_partner_fino, R.drawable.auth_partner_idfc, R.drawable.auth_partner_bbps, R.drawable.auth_partner_npci)
+    val logos = listOf(R.drawable.auth_partner_hdfc, R.drawable.auth_partner_fino, R.drawable.auth_partner_bbps, R.drawable.auth_partner_npci)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.auth_powered_by), style = AslTheme.type.caption, color = AslTheme.colors.textSecondary)
         // The partner logos are made for white: in dark mode they run on a light strip.

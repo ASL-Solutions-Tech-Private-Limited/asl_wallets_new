@@ -29,6 +29,7 @@ import com.asl.wallet.feature.auth.ui.AppLockSetupScreen
 import com.asl.wallet.feature.auth.ui.ForgotPasswordScreen
 import com.asl.wallet.feature.auth.ui.LanguageScreen
 import com.asl.wallet.feature.auth.ui.LoginScreen
+import com.asl.wallet.feature.auth.ui.NewDeviceRequestScreen
 import com.asl.wallet.feature.auth.ui.OtpScreen
 import com.asl.wallet.feature.auth.ui.PasswordChangedScreen
 import com.asl.wallet.feature.auth.ui.SessionViewModel
@@ -104,6 +105,7 @@ object Routes {
     const val LOGIN = "login"
     const val OTP = "otp"
     const val FORGOT = "forgot?prefill={prefill}"
+    const val DEVICE_REQUEST = "device_request?phone={phone}"
     const val PASSWORD_CHANGED = "password_changed"
     const val LOCK_SETUP = "lock_setup"
     /** Signed-in graph; its screens share one HomeViewModel. */
@@ -131,7 +133,8 @@ object Routes {
     const val SETTINGS = "settings"
 
     fun forgot(prefill: String?) = "forgot?prefill=" + Uri.encode(prefill.orEmpty())
-    val signedOutRoutes = setOf(SPLASH, ONBOARDING, LANGUAGE, LOGIN, OTP, FORGOT, PASSWORD_CHANGED)
+    fun deviceRequest(phone: String) = "device_request?phone=" + Uri.encode(phone)
+    val signedOutRoutes = setOf(SPLASH, ONBOARDING, LANGUAGE, LOGIN, OTP, FORGOT, DEVICE_REQUEST, PASSWORD_CHANGED)
 }
 
 @Composable
@@ -219,11 +222,19 @@ private fun AppNavHost(nav: NavHostController, vm: AppViewModel, ui: AppUiState,
                 onOtp = { nav.navigate(Routes.OTP) },
                 onSignedIn = afterSignIn,
                 onForgot = { nav.navigate(Routes.forgot(it)) },
+                onNewDevice = { nav.navigate(Routes.deviceRequest(it)) },
                 showSessionExpired = expired,
                 onSessionExpiredShown = sessionVm::consumeReason,
             )
         }
         composable(Routes.OTP) { OtpScreen(onSignedIn = afterSignIn, onBack = { nav.popBackStack() }) }
+        composable(Routes.DEVICE_REQUEST, arguments = listOf(navArgument("phone") { type = NavType.StringType; defaultValue = "" })) { entry ->
+            NewDeviceRequestScreen(
+                phone = entry.arguments?.getString("phone").orEmpty(),
+                onDone = { nav.popBackStack(Routes.LOGIN, inclusive = false) },
+                onBack = { nav.popBackStack() },
+            )
+        }
         composable(Routes.FORGOT, arguments = listOf(navArgument("prefill") { type = NavType.StringType; defaultValue = "" })) { entry ->
             ForgotPasswordScreen(
                 prefill = entry.arguments?.getString("prefill")?.ifBlank { null },

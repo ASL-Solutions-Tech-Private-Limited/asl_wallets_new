@@ -50,7 +50,7 @@ android {
         targetSdk = 36
         // Live launch: the last Play Store build was versionCode 35 / 1.3.5 (old app), so this must be higher to
         // ship as an update under com.asl.wallet. Bump versionCode by 1 each release.
-        versionCode = 37
+        versionCode = 38
         versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

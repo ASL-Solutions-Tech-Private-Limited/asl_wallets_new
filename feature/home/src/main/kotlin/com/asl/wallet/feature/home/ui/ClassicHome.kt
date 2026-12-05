@@ -158,10 +158,10 @@ internal fun ClassicHomeTab(
         DashboardBar(state, onNotifications, onArrange = { vm.startArrange(); onArrange() })
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp)) {
-                WalletCard1(state, vm, onWallet, onAddMoney, Modifier.padding(horizontal = 12.dp).popIn(0, rise = 20.dp))
+                WalletCard1(state, vm, onWallet, onAddMoney, Modifier.padding(horizontal = 12.dp).popIn(0, rise = 20.dp, once = "home-wallet"))
                 NewsLine(state.promos.news, Modifier.padding(top = 12.dp))
                 Column(
-                    Modifier.padding(top = 12.dp).fillMaxWidth().popIn(120, rise = 60.dp)
+                    Modifier.padding(top = 12.dp).fillMaxWidth().popIn(120, rise = 60.dp, once = "home-shell")
                         .background(c.surface, AslShapes.sheet).padding(horizontal = 8.dp).padding(top = 10.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -190,9 +190,12 @@ internal fun ClassicHomeTab(
                     // Sections in the retailer's own order (Arrange Home); each rises in a little after the one above.
                     state.sections.forEachIndexed { i, section ->
                         val delayMs = 220 + i * 80
+                        // Each dashboard section bounces in only the first time per app run (keyed by section, so
+                        // reordering via Arrange Home doesn't replay it); returning to Home shows it instantly.
+                        val secKey = "home-sec-${section.name}"
                         when (section) {
                             HomeSection.Banking -> Card1(
-                                title = stringResource(R.string.classic_banking), bg = if (c.isDark) c.background else Color(0xFFE6E6FA), titleColor = c.primary, delayMs = delayMs,
+                                title = stringResource(R.string.classic_banking), bg = if (c.isDark) c.background else Color(0xFFE6E6FA), titleColor = c.primary, delayMs = delayMs, once = secKey,
                             ) {
                                 // Only banking services (recharge and bills have their own cards), up to 7 + View More.
                                 if (state.services.isEmpty()) ServicesShimmer() else {
@@ -202,23 +205,23 @@ internal fun ClassicHomeTab(
                                     ServiceGrid(items, onClick = { item ->
                                         val idx = items.indexOf(item)
                                         if (idx == items.lastIndex) onAllServices() else vm.onServiceClick(banking[idx])
-                                    }, startDelayMs = delayMs + 40)
+                                    }, startDelayMs = delayMs + 40, onceKey = secKey)
                                 }
                             }
 
-                            HomeSection.Banners -> BannerSlider(state.promos.banners, Modifier.popIn(delayMs))
+                            HomeSection.Banners -> BannerSlider(state.promos.banners, Modifier.popIn(delayMs, once = secKey))
 
                             HomeSection.Recharge -> {
                                 val mobile = stringResource(R.string.classic_mobile)
                                 val dth = stringResource(R.string.classic_dth)
                                 val rcReport = stringResource(R.string.classic_report)
-                                Card1(title = stringResource(R.string.classic_sec_recharge), bg = c.brandNavy, titleColor = Color.White, delayMs = delayMs) {
+                                Card1(title = stringResource(R.string.classic_sec_recharge), bg = c.brandNavy, titleColor = Color.White, delayMs = delayMs, once = secKey) {
                                     val items = listOf(
                                         ServiceItem(mobile, AslIcons.Phone, neutral, art = pic(DS.drawable.classic_ic_mob_recharge)),
                                         ServiceItem(dth, AslIcons.Globe, neutral, art = pic(DS.drawable.classic_ic_dth)),
                                         ServiceItem(rcReport, AslIcons.Report, neutral, art = pic(DS.drawable.classic_ic_mobile_report)),
                                     )
-                                    ServiceGrid(items, columns = 3, startDelayMs = delayMs + 40, onClick = { when (items.indexOf(it)) {
+                                    ServiceGrid(items, columns = 3, startDelayMs = delayMs + 40, onceKey = secKey, onClick = { when (items.indexOf(it)) {
                                         0 -> open(ServiceKind.Mobile, mobile); 1 -> openDth(dth); else -> report(HomeReport.Recharge, rcReport)
                                     } })
                                 }
@@ -229,7 +232,7 @@ internal fun ClassicHomeTab(
                                 Card1(
                                     title = stringResource(R.string.classic_bbps_title), bg = if (c.isDark) Color(0xFF2E2810) else Color(0xFFFFE89B),
                                     titleColor = if (c.isDark) Color(0xFFFFD66B) else Color(0xFF03274B),
-                                    action = stringResource(R.string.classic_view_all), onAction = { bbps(null) }, delayMs = delayMs,
+                                    action = stringResource(R.string.classic_view_all), onAction = { bbps(null) }, delayMs = delayMs, once = secKey,
                                 ) {
                                     val items = listOf(
                                         ServiceItem(stringResource(R.string.classic_electricity), AslIcons.Bill, neutral, art = pic(DS.drawable.classic_ic_electricity)),
@@ -237,7 +240,7 @@ internal fun ClassicHomeTab(
                                         ServiceItem(stringResource(R.string.classic_lpg), AslIcons.Bill, neutral, art = pic(DS.drawable.classic_ic_gas)),
                                         ServiceItem(stringResource(R.string.classic_r_bbps), AslIcons.Report, neutral, art = pic(DS.drawable.classic_ic_bbps_report)),
                                     )
-                                    ServiceGrid(items, startDelayMs = delayMs + 40, onClick = { when (items.indexOf(it)) {
+                                    ServiceGrid(items, startDelayMs = delayMs + 40, onceKey = secKey, onClick = { when (items.indexOf(it)) {
                                         // The old app's category names (BillerByCategoryActivity extras).
                                         0 -> bbps("Electricity"); 1 -> bbps("Fastag"); 2 -> bbps("LPG Gas")
                                         else -> report(HomeReport.Bbps, bills)
@@ -247,7 +250,7 @@ internal fun ClassicHomeTab(
 
                             HomeSection.Reports -> Card1(
                                 title = stringResource(R.string.classic_sec_reports), bg = c.surface, titleColor = c.primary,
-                                action = stringResource(R.string.classic_view_all), onAction = onReportsTab, delayMs = delayMs,
+                                action = stringResource(R.string.classic_view_all), onAction = onReportsTab, delayMs = delayMs, once = secKey,
                             ) {
                                 val defs = listOf(
                                     Triple(R.string.classic_r_recharge, DS.drawable.classic_ic_mobile_report, HomeReport.Recharge),
@@ -261,13 +264,13 @@ internal fun ClassicHomeTab(
                                 val labels = defs.map { stringResource(it.first) }
                                 val items = defs.mapIndexed { j, d -> ServiceItem(labels[j], AslIcons.Report, neutral, art = pic(d.second)) } +
                                     ServiceItem(stringResource(R.string.classic_r_more), AslIcons.More, neutral, art = pic(DS.drawable.classic_ic_view_more))
-                                ServiceGrid(items, startDelayMs = delayMs + 40, onClick = { item ->
+                                ServiceGrid(items, startDelayMs = delayMs + 40, onceKey = secKey, onClick = { item ->
                                     val j = items.indexOf(item)
                                     if (j == items.lastIndex) onReportsTab() else report(defs[j].third, labels[j])
                                 })
                             }
 
-                            HomeSection.Recent -> Column(Modifier.popIn(delayMs), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HomeSection.Recent -> Column(Modifier.popIn(delayMs, once = secKey), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val reportsTitle = stringResource(R.string.tab_reports)
                                 SectionHeader(stringResource(R.string.home_recent), Modifier.padding(horizontal = 4.dp), action = stringResource(R.string.home_see_all), onAction = { onSeeAll?.invoke() ?: vm.onComingSoon(reportsTitle) })
                                 RecentList(state)
@@ -543,11 +546,12 @@ private fun Card1(
     delayMs: Int,
     action: String? = null,
     onAction: () -> Unit = {},
+    once: String? = null,
     content: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(8.dp)
     Column(
-        Modifier.fillMaxWidth().popIn(delayMs, rise = 24.dp).clip(shape).background(bg).padding(6.dp),
+        Modifier.fillMaxWidth().popIn(delayMs, rise = 24.dp, once = once).clip(shape).background(bg).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
